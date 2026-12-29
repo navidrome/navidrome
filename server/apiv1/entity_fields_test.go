@@ -11,6 +11,10 @@ import (
 	. "github.com/onsi/gomega"
 )
 
+func newTrackFields(doc *openapi3.T) (entityFields, error) {
+	return newEntityFields(doc, trackConfig, realDS.MediaFile())
+}
+
 func loadSpec() *openapi3.T {
 	doc, err := openapi3.NewLoader().LoadFromData(api.SpecJSON())
 	ExpectWithOffset(1, err).ToNot(HaveOccurred())
@@ -52,7 +56,7 @@ var _ = Describe("entityFields", func() {
 			"musicBrainz.artistIds":   FieldTypeUuid,
 			"compilation":             FieldTypeBoolean,
 		}))
-		Expect(f.types).ToNot(HaveKey("release"))
+		Expect(f.types).To(HaveKeyWithValue("release", FieldTypeRef))
 	})
 
 	It("fails when the spec has no Track schema", func() {
@@ -115,7 +119,7 @@ var _ = Describe("entityFields", func() {
 				cfg := trackConfig
 				cfg.criteria = maps.Clone(trackCriteriaFields)
 				cfg.criteria[path] = field
-				_, err := newEntityFields(loadSpec(), cfg)
+				_, err := newEntityFields(loadSpec(), cfg, realDS.MediaFile())
 				Expect(err).To(MatchError(ContainSubstring(path)))
 			},
 			Entry("misspelled", "year", "yearz"),
@@ -160,7 +164,7 @@ var _ = Describe("entityFields", func() {
 				Expect(sort).To(Equal(want))
 			},
 			Entry("default", "", "title"),
-			Entry("several keys, one descending", "-release.name,year", "-album,year"),
+			Entry("several keys, one descending", "-release.name,year", "-album,-album_id,year"),
 			Entry("tag", "tags.mood", "mood"),
 			Entry("role, by its model name", "-participants.releaseartist.name", "-albumartist"),
 			Entry("random", "random", "random"),

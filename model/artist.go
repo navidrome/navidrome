@@ -96,17 +96,18 @@ type ArtistFields struct {
 }
 
 type ArtistRepository interface {
+	HasCriteriaField(name string) bool
 	rest.Repository[Artist]
+	CriteriaAggregator
 	CountAll(ctx context.Context, options ...QueryOptions) (int64, error)
 	Exists(ctx context.Context, id string) (bool, error)
 	Put(ctx context.Context, m *Artist, colsToUpdate ...string) error
 	UpdateExternalInfo(ctx context.Context, a *Artist) error
 	Get(ctx context.Context, id string) (*Artist, error)
 	GetAll(ctx context.Context, options ...QueryOptions) (Artists, error)
+	GetByIDs(ctx context.Context, ids []string) (Artists, error)
 	// GetAllByCriteria filters and sorts across the caller's libraries independently of the fields requested.
 	GetAllByCriteria(ctx context.Context, c criteria.Criteria, fields ArtistFields) (Artists, error)
-	// CountByCriteria counts matching artists without the limit and offset.
-	CountByCriteria(ctx context.Context, c criteria.Criteria) (int64, error)
 	GetCursor(ctx context.Context, options ...QueryOptions) (ArtistCursor, error)
 	GetIndex(ctx context.Context, includeMissing bool, libraryIds []int, roles ...Role) (ArtistIndexes, error)
 

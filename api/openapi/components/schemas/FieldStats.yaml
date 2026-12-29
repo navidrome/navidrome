@@ -1,0 +1,15 @@
+type: object
+description: |
+  The aggregates of a field over a list, only those `GET /fields` lists for it. `min` and `max` have the field's
+  type: a number, or a string for dates and times. Each is null when no item has a value.
+properties:
+  sum:
+    type: number
+    format: double
+    description: The total of the field's values.
+  min:
+    nullable: true
+    description: The lowest value. Null when no item has a value.
+  max:
+    nullable: true
+    description: The highest value. Null when no item has a value.

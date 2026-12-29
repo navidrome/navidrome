@@ -3,7 +3,6 @@ package subsonic
 import (
 	"context"
 	"encoding/json"
-	"errors"
 	"slices"
 	"time"
 
@@ -288,7 +287,7 @@ var _ = Describe("playlist track limit", func() {
 	songParams := func(param string, n int) []string { return slices.Repeat([]string{param + "=s1"}, n) }
 	expectGenericError := func(err error) {
 		var subErr subError
-		Expect(errors.As(err, &subErr)).To(BeTrue())
+		Expect(err).To(BeAssignableToError(&subErr))
 		Expect(subErr.code).To(Equal(responses.ErrorGeneric))
 	}
 

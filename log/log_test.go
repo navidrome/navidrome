@@ -275,6 +275,7 @@ var _ = Describe("Logger", func() {
 				"X-Emby-Token":         {"emby-secret"},
 				"X-Mediabrowser-Token": {"mb-secret"},
 				"X-Nd-Authorization":   {"Bearer nd-secret"},
+				"Cookie":               {`prefs=["a"]; nd_login_handoff=cookie-secret`, "other=second-secret"},
 				"User-Agent":           {"Finamp/1.0"},
 			}
 			blob, err := json.Marshal(h)
@@ -282,6 +283,30 @@ var _ = Describe("Logger", func() {
 			got := Redact(string(blob))
 			Expect(got).ToNot(ContainSubstring("secret"))
 			Expect(got).To(ContainSubstring(`"User-Agent":["Finamp/1.0"]`))
+		})
+
+		DescribeTable("redacts a sensitive header whose value also matches another pattern",
+			func(name, value string) {
+				blob, err := json.Marshal(http.Header{name: {value}, "X-Other": {"kept"}})
+				Expect(err).ToNot(HaveOccurred())
+				Expect(Redact(string(blob))).To(Equal(`{"` + name + `":["[REDACTED]"],"X-Other":["kept"]}`))
+			},
+			Entry("authorization code", "Cookie", "nd_login_handoff=secret; returnTo=/callback?code=abc"),
+			Entry("Subsonic query param", "Cookie", "nd_login_handoff=secret; s=abc"),
+			Entry("config key", "Authorization", "Bearer secret ApiKey:"),
+			Entry("Jellyfin credentials", "X-Emby-Authorization", `MediaBrowser Token="secret", Path="/?code=abc"`),
+		)
+
+		It("redacts an authorization code up to the end of the parameter", func() {
+			msg := "GET http://h/auth/plugin/oidc/dex/callback?state=xyz&code=a.b-c&iss=x then ?code=d.e-f more"
+			Expect(Redact(msg)).To(Equal(
+				"GET http://h/auth/plugin/oidc/dex/callback?state=xyz&code=[REDACTED]&iss=x then ?code=[REDACTED] more"))
+		})
+
+		It("redacts the credentials in the web UI config logged as JSON", func() {
+			config := `{"session":{"subsonicSalt":"a1b2c3","subsonicToken":"0123abcd","token":"abc.def.g-_","username":"jane"}}`
+			Expect(Redact(config)).To(Equal(
+				`{"session":{"subsonicSalt":"[REDACTED]","subsonicToken":"[REDACTED]","token":"[REDACTED]","username":"jane"}}`))
 		})
 
 		// https://github.com/navidrome/navidrome/discussions/6232

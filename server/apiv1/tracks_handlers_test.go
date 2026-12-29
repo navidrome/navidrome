@@ -582,6 +582,25 @@ var _ = Describe("GET /tracks filters", func() {
 		Expect(filtered("participants.performer.subRole:notIn:Drums,Bass Guitar")).To(ConsistOf("f1", "f2", "f3", "f4", "f6"))
 	})
 
+	It("matches a performer's identity and instrument on the same credit", func() {
+		piano := model.Participant{ID: "ann", Name: "Ann", SubRole: "Piano"}
+		guitar := model.Participant{ID: "bob", Name: "Bob", SubRole: "Guitar"}
+		persistencetest.PutMediaFiles(ctx, realDS,
+			model.MediaFile{ID: "duet", Participants: model.Participants{model.RolePerformer: {piano, guitar}, model.RoleComposer: {guitar}}},
+			model.MediaFile{ID: "solo", Participants: model.Participants{model.RolePerformer: {{ID: "bob", Name: "Bob", SubRole: "Piano"}}}})
+		const instrument = "participants.performer.subRole:Piano"
+		Expect(filtered("participants.performer.id:bob", instrument)).To(Equal([]string{"solo"}))
+		Expect(filtered(instrument, "participants.performer.name:startsWith:bo")).To(Equal([]string{"solo"}))
+		Expect(filtered("participants.performer.id:ann", "participants.performer.name:Bob")).To(BeEmpty())
+		Expect(filtered("participants.performer.id:in:ann,bob", instrument, "participants.performer.subRole:Drums")).To(ConsistOf("duet", "solo"))
+		Expect(filtered(instrument, "participants.composer.id:bob")).To(Equal([]string{"duet"}))
+		Expect(filtered(instrument, "participants.performer.id:ne:bob")).To(BeEmpty())
+		Expect(filtered(instrument, "participants.performer.id:ne:ann", "participants.performer.id:bob")).To(Equal([]string{"solo"}))
+		Expect(filtered("participants.performer.id:ne:bob", "participants.performer.subRole:notIn:Piano,Guitar")).To(ConsistOf("f1", "f2", "f3", "f4"))
+		Expect(filtered("participants.performer.id:ne:bob", "participants.performer.id:ann", "participants.performer.subRole:ne:Piano", instrument)).
+			To(ConsistOf("f1", "f2", "f3", "f4", "duet"))
+	})
+
 	It("matches the visible participant MusicBrainz IDs returned for a track", func() {
 		const visible = "ac32e59e-5674-4ee0-9f4d-cba20193ce12"
 		const private = "b1356cbb-10e6-4df5-8d38-ad0eff63465c"
@@ -705,13 +724,13 @@ var _ = Describe("GET /tracks filters", func() {
 		Entry("sortable but not filterable", "displayArtist:Ann", "unknown field"),
 		Entry("column under tags", "tags.comment:x", "unknown field"),
 		Entry("model name", "album:x", "unknown field"),
-		Entry("unknown operator", "year:within:1990", `unknown operator "within"`),
+		Entry("unknown operator", "year:within:1990", "unknown operator"),
 		Entry("between without two values", "year:between:1990", "two values"),
-		Entry("between on text", "title:between:a,b", "title does not allow between"),
-		Entry("between on an id", "release.id:between:a,b", "release.id does not allow between"),
-		Entry("operator the type does not allow", "title:gt:a", "title does not allow gt"),
-		Entry("eq on a date", "addedAt:2020-01-01", "addedAt does not allow eq"),
-		Entry("operator the field's mark leaves out", "library.id:contains:1", "library.id does not allow contains"),
+		Entry("between on text", "title:between:a,b", "does not allow this operator"),
+		Entry("between on an id", "release.id:between:a,b", "does not allow this operator"),
+		Entry("operator the type does not allow", "title:gt:a", "does not allow this operator"),
+		Entry("eq on a date", "addedAt:2020-01-01", "does not allow this operator"),
+		Entry("operator the field's mark leaves out", "library.id:contains:1", "does not allow this operator"),
 		Entry("bad number", "duration:abc", "not a number"),
 		Entry("decimal for an integer", "year:2000.5", "not an integer"),
 		Entry("stored explicit status", "explicitStatus:e", "not explicit or clean"),
@@ -719,7 +738,7 @@ var _ = Describe("GET /tracks filters", func() {
 		Entry("role no track has", "participants.maincredit.name:x", "unknown field"),
 		Entry("sub-role of an unknown role", "participants.maincredit.subRole:x", "unknown field"),
 		Entry("invalid UUID among participant IDs", "musicBrainz.artistIds:in:0b6a1f7e-5e4a-4c42-9c1e-6f1d2b3c4d5e,bad", "not a UUID"),
-		Entry("participant id contains", "participants.composer.id:contains:a", "does not allow contains"),
+		Entry("participant id contains", "participants.composer.id:contains:a", "does not allow this operator"),
 		Entry("bad uuid", "musicBrainz.recordingId:rec-1", "not a UUID"),
 		Entry("bad date", "tags.apiv1day:2001-13", "not a date, as YYYY"),
 		Entry("bad number in a list", "year:in:1990,x", "not an integer"),

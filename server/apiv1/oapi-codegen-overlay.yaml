@@ -39,7 +39,15 @@ actions:
     update:
       x-go-type: "*string"
       x-omitempty: true
+  # oapi-codegen turns the null enum member into a "<nil>" constant.
+  - target: $.components.schemas.Release.properties.explicitStatus
+    update:
+      x-go-type: string
   # The scanner already stores MusicBrainz ids in canonical form, so they stay plain strings.
   - target: "$.components.schemas['TrackMusicBrainz','ReleaseMusicBrainz'].properties.artistIds.additionalProperties"
     update:
       x-go-type: string
+  # A facet value carries an item only with include=item, and null for one that does not exist.
+  - target: "$.components.schemas.FacetValue.allOf[1].properties.item"
+    update:
+      x-omitempty: true

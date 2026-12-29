@@ -43,6 +43,12 @@ Flag an added or changed spec when no small change to the production code makes 
 
 Also flag a deleted spec that checks security (auth, tokens, access, library scoping, path boundaries, redaction, quotas) or an end-to-end scenario, unless the exact same case still runs.
 
+## Database migrations
+
+- Create a migration only with `make migration-sql name=<description>` or `make migration-go name=<description>`.
+- Add at most one migration per pull request, because pull requests are squash-merged. If your branch already adds one, edit that file. Then test it on a new database: a database that already ran the migration does not run it again.
+- Commit, then check it with `.github/workflows/validate-migrations.sh`. CI runs the same script. It compares your branch with `origin/master`; set `BASE_REF` for another base branch.
+
 ## Code comments
 
 - Prefer self-documenting code. Add a comment only to explain *why*, never *what* the code already states.

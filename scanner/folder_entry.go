@@ -45,6 +45,7 @@ type folderEntry struct {
 	imageFiles      map[string]fs.DirEntry
 	playlistFiles   map[string]fs.DirEntry
 	lyricsFiles     map[string]fs.DirEntry
+	lyricsTimings   map[string]model.LyricsTiming // by name in lyricsFiles
 	numSubFolders   int
 	imagesUpdatedAt time.Time
 	prevHash        string // Previous hash from DB
@@ -57,6 +58,17 @@ type folderEntry struct {
 	artists             model.Artists
 	tags                model.TagList
 	missingTracks       []*model.MediaFile
+}
+
+// newlyMissingTracks returns the missing tracks that were not already marked missing by an earlier scan.
+func (f *folderEntry) newlyMissingTracks() []*model.MediaFile {
+	var tracks []*model.MediaFile
+	for _, mf := range f.missingTracks {
+		if !mf.Missing {
+			tracks = append(tracks, mf)
+		}
+	}
+	return tracks
 }
 
 func (f *folderEntry) hasNoFiles() bool {
@@ -107,7 +119,7 @@ func (f *folderEntry) toFolder() *model.Folder {
 	}
 	folder.ImageFiles = slices.Collect(maps.Keys(f.imageFiles))
 	folder.ImagesUpdatedAt = f.imagesUpdatedAt
-	folder.LyricsFiles = append(folder.LyricsFiles, slices.Sorted(maps.Keys(f.lyricsFiles))...) // stays non-nil: nil means "not scanned"
+	maps.Copy(folder.LyricsFiles, f.lyricsTimings) // stays non-nil: nil means "not scanned"
 	folder.Hash = f.hash()
 	return folder
 }

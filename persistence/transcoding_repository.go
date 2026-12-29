@@ -76,6 +76,8 @@ func (r *transcodingRepository) Save(ctx context.Context, t *model.Transcoding) 
 	return r.put(ctx, "", t)
 }
 
+var transcodingRESTFields = []string{"name", "targetFormat", "command", "defaultBitRate"}
+
 func (r *transcodingRepository) Update(ctx context.Context, id string, entity model.Transcoding, cols ...string) error {
 	if !loggedUser(ctx).IsAdmin {
 		return rest.ErrPermissionDenied
@@ -83,9 +85,13 @@ func (r *transcodingRepository) Update(ctx context.Context, id string, entity mo
 	if err := r.requireRow(ctx, id); err != nil {
 		return err
 	}
+	fields := sentFields(transcodingRESTFields, cols)
+	if len(fields) == 0 {
+		return nil
+	}
 	t := &entity
 	t.ID = id
-	_, err := r.put(ctx, id, t)
+	_, err := r.put(ctx, id, t, fields...)
 	return err
 }
 

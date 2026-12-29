@@ -230,6 +230,9 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 		return entry, err
 	}
 
+	// Before the early returns below, which still save the folder
+	p.loadLyricsTimings(entry)
+
 	// Load children mediafiles from DB
 	cursor, err := p.ds.MediaFile().GetCursor(p.ctx, model.QueryOptions{
 		Filters: sqlb.And{sqlb.Eq{"folder_id": entry.id}},
@@ -286,6 +289,13 @@ func (p *phaseFolders) processFolder(entry *folderEntry) (*folderEntry, error) {
 	}
 
 	return entry, nil
+}
+
+func (p *phaseFolders) loadLyricsTimings(entry *folderEntry) {
+	entry.lyricsTimings = make(map[string]model.LyricsTiming, len(entry.lyricsFiles))
+	for name := range entry.lyricsFiles {
+		entry.lyricsTimings[name] = lyrics.FileTiming(p.ctx, entry.job.fs, path.Join(entry.path, name))
+	}
 }
 
 const filesBatchSize = 200
@@ -441,14 +451,18 @@ func (p *phaseFolders) persistFolder(ctx context.Context, tx model.DataStore, en
 		invalidateTrackArtwork(ctx, tx, slice.Map(entry.tracks, func(t model.MediaFile) string { return t.ID })...)
 	}
 
-	// Mark all missing tracks as not available
-	if len(entry.missingTracks) > 0 {
-		err = mfRepo.MarkMissing(ctx, true, entry.missingTracks...)
+	// Mark the tracks that went missing in this scan as not available. Tracks marked in an earlier
+	// scan are left alone, so a rescan keeps the time they disappeared.
+	if newlyMissing := entry.newlyMissingTracks(); len(newlyMissing) > 0 {
+		err = mfRepo.MarkMissing(ctx, true, newlyMissing...)
 		if err != nil {
 			return fmt.Errorf("marking missing tracks: %w", err)
 		}
+	}
 
-		// Touch all albums that have missing tracks, so they get refreshed in later phases
+	if len(entry.missingTracks) > 0 {
+		// Touch all albums that have missing tracks, so they get refreshed in later phases. This includes
+		// tracks that were already missing: their album may have lost its remaining tracks in this scan.
 		groupedMissingTracks := slice.ToMap(entry.missingTracks, func(mf *model.MediaFile) (string, struct{}) {
 			return mf.AlbumID, struct{}{}
 		})
@@ -523,7 +537,7 @@ func (p *phaseFolders) logFolder(entry *folderEntry) (*folderEntry, error) {
 	}
 	logCall(p.ctx, "Scanner: Completed processing folder",
 		"audioCount", len(entry.audioFiles), "imageCount", len(entry.imageFiles), "plsCount", len(entry.playlistFiles),
-		"elapsed", entry.elapsed.Elapsed(), "tracksMissing", len(entry.missingTracks),
+		"elapsed", entry.elapsed.Elapsed(), "tracksMissing", len(entry.newlyMissingTracks()),
 		"tracksImported", len(entry.tracks), "library", entry.job.lib.Name, consts.Zwsp+"folder", entry.path)
 	return entry, nil
 }

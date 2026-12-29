@@ -195,7 +195,7 @@ var _ = Describe("MediaRetrievalController", func() {
 		expectNotAuthorized := func(err error) {
 			GinkgoHelper()
 			var subErr subError
-			Expect(errors.As(err, &subErr)).To(BeTrue())
+			Expect(err).To(BeAssignableToError(&subErr))
 			Expect(subErr.code).To(Equal(responses.ErrorAuthorizationFail))
 			Expect(w.Header().Get("Location")).To(BeEmpty())
 		}

@@ -261,16 +261,7 @@ func libraryIdFilter(_ SQL, value any) Sqlizer {
 // applyLibraryFilter adds library filtering to queries for tables that have a library_id column
 // This ensures users only see content from libraries they have access to
 func (r sqlRepository) applyLibraryFilter(ctx context.Context, sq SelectBuilder, tableName ...SQL) SelectBuilder {
-	user := loggedUser(ctx)
-
-	// If the user is an admin, or the user ID is invalid (e.g., when no user is logged in), skip the library filter
-	if user.IsAdmin || user.ID == invalidUserId {
-		return sq
-	}
-
-	// A non-admin granted every library sees everything the subquery would return, so applying it is
-	// pure overhead. Skip it in that case (same fast path admins get).
-	if visible, err := r.visibleLibraryIDs(ctx); err == nil && r.userSeesAllLibraries(ctx, visible) {
+	if r.skipsLibraryFilter(ctx) {
 		return sq
 	}
 
@@ -282,7 +273,18 @@ func (r sqlRepository) applyLibraryFilter(ctx context.Context, sq SelectBuilder,
 	// Get user's accessible library IDs
 	// Use subquery to filter by user's library access
 	return sq.Where(Expr(table+".library_id IN ("+
-		"SELECT ul.library_id FROM user_library ul WHERE ul.user_id = ?)", user.ID))
+		"SELECT ul.library_id FROM user_library ul WHERE ul.user_id = ?)", loggedUser(ctx).ID))
+}
+
+// skipsLibraryFilter reports whether a library filter would exclude nothing: for admins, headless processes,
+// and users granted every library.
+func (r sqlRepository) skipsLibraryFilter(ctx context.Context) bool {
+	user := loggedUser(ctx)
+	if user.IsAdmin || user.ID == invalidUserId {
+		return true
+	}
+	visible, err := r.visibleLibraryIDs(ctx)
+	return err == nil && r.userSeesAllLibraries(ctx, visible)
 }
 
 // userSeesAllLibraries reports whether the visible set already covers every library, so a

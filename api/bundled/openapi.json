@@ -36,6 +36,10 @@
       "description": "Artists credited on tracks and releases."
     },
     {
+      "name": "grouping",
+      "description": "Values of a list's bucket fields, with their counts."
+    },
+    {
       "name": "genres",
       "description": "Genres of the tracks the caller can access."
     },
@@ -111,6 +115,9 @@
                     "version": 1
                   },
                   "grants": {
+                    "version": 1
+                  },
+                  "grouping": {
                     "version": 1
                   }
                 }
@@ -520,7 +527,7 @@
             "$ref": "#/components/parameters/offset"
           },
           {
-            "$ref": "#/components/parameters/limit"
+            "$ref": "#/components/parameters/listLimit"
           },
           {
             "$ref": "#/components/parameters/total"
@@ -542,6 +549,24 @@
           },
           {
             "$ref": "#/components/parameters/include"
+          },
+          {
+            "$ref": "#/components/parameters/sections"
+          },
+          {
+            "$ref": "#/components/parameters/index"
+          },
+          {
+            "$ref": "#/components/parameters/facets"
+          },
+          {
+            "$ref": "#/components/parameters/facetLimit"
+          },
+          {
+            "$ref": "#/components/parameters/facetMode"
+          },
+          {
+            "$ref": "#/components/parameters/stats"
           }
         ],
         "responses": {
@@ -693,6 +718,109 @@
         }
       }
     },
+    "/tracks/facets/{field}": {
+      "get": {
+        "operationId": "listTrackFacetValues",
+        "x-module": "grouping",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "grouping"
+        ],
+        "summary": "List the values of a track field",
+        "description": "Pages the values of one bucket field over the track list that `listFilter`, `listIds` and `listQ` describe, each\nwith the number of items that have it. It is the long tail of `facets`, and with `include=item` a grid of the\nreleases or artists of the list. For example, `GET /tracks/facets/release?sort=-year\u0026include=item` pages the\nreleases of the tracks, newest first. As in `facets`, counts are of distinct items, null values are left out, each\nvalue ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values\nan active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/facetField"
+          },
+          {
+            "$ref": "#/components/parameters/granularity"
+          },
+          {
+            "$ref": "#/components/parameters/listFilter"
+          },
+          {
+            "$ref": "#/components/parameters/listIds"
+          },
+          {
+            "$ref": "#/components/parameters/listQ"
+          },
+          {
+            "$ref": "#/components/parameters/facetQ"
+          },
+          {
+            "$ref": "#/components/parameters/facetSort"
+          },
+          {
+            "$ref": "#/components/parameters/listSort"
+          },
+          {
+            "$ref": "#/components/parameters/facetValueMode"
+          },
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/total"
+          },
+          {
+            "$ref": "#/components/parameters/facetInclude"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of values.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacetValueList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "key": "2X5BgBNyjPAbR6ufzrv2IR",
+                      "label": "Kind of Blue",
+                      "value": null,
+                      "ref": {
+                        "id": "2X5BgBNyjPAbR6ufzrv2IR",
+                        "name": "Kind of Blue"
+                      },
+                      "count": 5,
+                      "offset": null,
+                      "filter": "release.id:2X5BgBNyjPAbR6ufzrv2IR",
+                      "selected": false
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 100
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/releases": {
       "get": {
         "operationId": "listReleases",
@@ -714,7 +842,7 @@
             "$ref": "#/components/parameters/offset"
           },
           {
-            "$ref": "#/components/parameters/limit"
+            "$ref": "#/components/parameters/listLimit"
           },
           {
             "$ref": "#/components/parameters/total"
@@ -736,6 +864,24 @@
           },
           {
             "$ref": "#/components/parameters/releaseInclude"
+          },
+          {
+            "$ref": "#/components/parameters/sections"
+          },
+          {
+            "$ref": "#/components/parameters/index"
+          },
+          {
+            "$ref": "#/components/parameters/facets"
+          },
+          {
+            "$ref": "#/components/parameters/facetLimit"
+          },
+          {
+            "$ref": "#/components/parameters/facetMode"
+          },
+          {
+            "$ref": "#/components/parameters/stats"
           }
         ],
         "responses": {
@@ -886,6 +1032,106 @@
         }
       }
     },
+    "/releases/facets/{field}": {
+      "get": {
+        "operationId": "listReleaseFacetValues",
+        "x-module": "grouping",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "grouping"
+        ],
+        "summary": "List the values of a release field",
+        "description": "Pages the values of one bucket field over the release list that `listFilter`, `listIds` and `listQ` describe, each\nwith the number of items that have it. It is the long tail of `facets`, and with `include=item` a grid of the\nreleases or artists of the list. As in `facets`, counts are of distinct items, null values are left out, each\nvalue ignores the list's filters on its own field unless `facetMode=conjunctive`, and `selected` marks the values\nan active filter picks. With `sort=list`, the values follow the list order and carry offsets instead.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/facetField"
+          },
+          {
+            "$ref": "#/components/parameters/granularity"
+          },
+          {
+            "$ref": "#/components/parameters/listFilter"
+          },
+          {
+            "$ref": "#/components/parameters/listIds"
+          },
+          {
+            "$ref": "#/components/parameters/listQ"
+          },
+          {
+            "$ref": "#/components/parameters/facetQ"
+          },
+          {
+            "$ref": "#/components/parameters/facetSort"
+          },
+          {
+            "$ref": "#/components/parameters/listSort"
+          },
+          {
+            "$ref": "#/components/parameters/facetValueMode"
+          },
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/total"
+          },
+          {
+            "$ref": "#/components/parameters/facetInclude"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of values.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacetValueList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "key": "1950",
+                      "label": "1950s",
+                      "value": 1950,
+                      "ref": null,
+                      "count": 1,
+                      "offset": null,
+                      "filter": "year:between:1950,1959",
+                      "selected": false
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 100
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
     "/artists": {
       "get": {
         "operationId": "listArtists",
@@ -907,7 +1153,7 @@
             "$ref": "#/components/parameters/offset"
           },
           {
-            "$ref": "#/components/parameters/limit"
+            "$ref": "#/components/parameters/listLimit"
           },
           {
             "$ref": "#/components/parameters/total"
@@ -929,6 +1175,24 @@
           },
           {
             "$ref": "#/components/parameters/artistInclude"
+          },
+          {
+            "$ref": "#/components/parameters/sections"
+          },
+          {
+            "$ref": "#/components/parameters/index"
+          },
+          {
+            "$ref": "#/components/parameters/facets"
+          },
+          {
+            "$ref": "#/components/parameters/facetLimit"
+          },
+          {
+            "$ref": "#/components/parameters/facetMode"
+          },
+          {
+            "$ref": "#/components/parameters/stats"
           }
         ],
         "responses": {
@@ -1037,6 +1301,106 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          }
+        }
+      }
+    },
+    "/artists/facets/{field}": {
+      "get": {
+        "operationId": "listArtistFacetValues",
+        "x-module": "grouping",
+        "x-scope": "read",
+        "x-stability-level": "alpha",
+        "tags": [
+          "grouping"
+        ],
+        "summary": "List the values of an artist field",
+        "description": "Pages the values of one bucket field over the artist list that `listFilter`, `listIds` and `listQ` describe, each\nwith the number of items that have it. It is the long tail of `facets`. As in `facets`, counts are of distinct\nitems, null values are left out, each value ignores the list's filters on its own field unless\n`facetMode=conjunctive`, and `selected` marks the values an active filter picks. With `sort=list`, the values\nfollow the list order and carry offsets instead.\n",
+        "security": [
+          {
+            "bearerAuth": []
+          }
+        ],
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/facetField"
+          },
+          {
+            "$ref": "#/components/parameters/granularity"
+          },
+          {
+            "$ref": "#/components/parameters/listFilter"
+          },
+          {
+            "$ref": "#/components/parameters/listIds"
+          },
+          {
+            "$ref": "#/components/parameters/listQ"
+          },
+          {
+            "$ref": "#/components/parameters/facetQ"
+          },
+          {
+            "$ref": "#/components/parameters/facetSort"
+          },
+          {
+            "$ref": "#/components/parameters/listSort"
+          },
+          {
+            "$ref": "#/components/parameters/facetValueMode"
+          },
+          {
+            "$ref": "#/components/parameters/offset"
+          },
+          {
+            "$ref": "#/components/parameters/limit"
+          },
+          {
+            "$ref": "#/components/parameters/total"
+          },
+          {
+            "$ref": "#/components/parameters/facetInclude"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "A page of values.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FacetValueList"
+                },
+                "example": {
+                  "items": [
+                    {
+                      "key": "2026",
+                      "label": "2026",
+                      "value": 2026,
+                      "ref": null,
+                      "count": 1,
+                      "offset": null,
+                      "filter": "addedAt:between:2026-01-01,2026-12-31T23:59:59.999Z",
+                      "selected": false
+                    }
+                  ],
+                  "total": 1,
+                  "offset": 0,
+                  "limit": 100
+                }
+              }
+            }
+          },
+          "400": {
+            "$ref": "#/components/responses/BadRequest"
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden"
           },
           "500": {
             "$ref": "#/components/responses/InternalError"
@@ -1303,16 +1667,16 @@
         "type": "object",
         "description": "Public server description. Everything an add-server screen needs before login.",
         "required": [
-          "name",
+          "product",
           "serverVersion",
           "specVersion",
           "setupRequired",
           "loginMethods"
         ],
         "properties": {
-          "name": {
+          "product": {
             "type": "string",
-            "description": "Human-readable server product name."
+            "description": "Name of the server software, for example `Navidrome`. Not the name of this server instance."
           },
           "serverVersion": {
             "type": "string",
@@ -1433,6 +1797,9 @@
           },
           "grants": {
             "$ref": "#/components/schemas/GrantsCapability"
+          },
+          "grouping": {
+            "$ref": "#/components/schemas/GroupingCapability"
           }
         }
       },
@@ -1478,6 +1845,19 @@
       "GrantsCapability": {
         "type": "object",
         "description": "The grants module (listing and revoking the user's own grants). Logout stays in core and needs no scope.",
+        "required": [
+          "version"
+        ],
+        "properties": {
+          "version": {
+            "type": "integer",
+            "description": "Module version. Bumped only on semantic change."
+          }
+        }
+      },
+      "GroupingCapability": {
+        "type": "object",
+        "description": "Sections, index, facets and stats on lists, and the facet endpoints.",
         "required": [
           "version"
         ],
@@ -1727,7 +2107,7 @@
         "description": "The user a grant belongs to.",
         "required": [
           "id",
-          "userName",
+          "username",
           "name",
           "isAdmin",
           "passwordChangeable"
@@ -1737,7 +2117,7 @@
             "type": "string",
             "description": "User id."
           },
-          "userName": {
+          "username": {
             "type": "string",
             "description": "Login name."
           },
@@ -1788,6 +2168,34 @@
           "seed": {
             "type": "string",
             "description": "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+          },
+          "expandedBy": {
+            "type": "string",
+            "description": "The multi-valued field that expands the list, such as `genres` or `participants.composer`. A track appears\nonce per value, in each value's section. Pagination, `total`, section counts and index counts refer to\nthese rows. Facet counts and statistics still use distinct tracks.\n"
+          },
+          "sections": {
+            "type": "array",
+            "description": "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page.",
+            "items": {
+              "$ref": "#/components/schemas/Section"
+            }
+          },
+          "index": {
+            "$ref": "#/components/schemas/BucketIndex"
+          },
+          "facets": {
+            "type": "object",
+            "description": "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Facet"
+            }
+          },
+          "stats": {
+            "type": "object",
+            "description": "With `stats`: each requested field with its aggregates.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldStats"
+            }
           }
         }
       },
@@ -1803,18 +2211,59 @@
           }
         }
       },
+      "FacetValueList": {
+        "type": "object",
+        "description": "A page of the values of one bucket field over a list.",
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Values on this page, in the requested order.",
+            "items": {
+              "$ref": "#/components/schemas/FacetValue"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Number of distinct values, ignoring pagination. Null when the request has `total=false`."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Zero-based index of the first returned value."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of values in this page."
+          }
+        }
+      },
       "Filters": {
         "type": "array",
-        "description": "Repeat `filter` for each condition. All fields must match, but only one condition per field needs to\nmatch. Use `between` for a range and `notIn` to exclude several values.\n\nWrite `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`\nto everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.\nEncode `\u0026` as `%26`, `+` as `%2B`, and `%` as `%25`.\n\n`in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.\nIn these lists, write a literal comma as `\\,` and a backslash as `\\\\`. Other operators treat commas\nand backslashes as plain text.\n\n`FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes\n`2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.\n`contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.\nA null number or text field matches no filter, even `ne`.\n\nA malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`\nproblem on `filter`.\n",
+        "description": "Repeat the parameter for each condition. All fields must match, but only one condition per field needs to\nmatch. Use `between` for a range and `notIn` to exclude several values.\n\nWrite `field:operator:value`. Unless a known operator and `:` follow the field, the server applies `eq`\nto everything after the first `:`. Use `eq:` explicitly if the value starts with an operator and `:`.\nEncode `\u0026` as `%26`, `+` as `%2B`, and `%` as `%25`.\n\n`in` and `notIn` take comma-separated values. `between` takes `low,high` and includes both ends.\nIn these lists, write a literal comma as `\\,` and a backslash as `\\\\`. Other operators treat commas\nand backslashes as plain text.\n\n`FieldType` describes the value formats. Dates of type `date` compare as text, so `2001` precedes\n`2001-05`. `eq`, `ne`, `in`, and `notIn` compare text exactly, except that UUIDs match in any case.\n`contains`, `startsWith`, and `endsWith` ignore ASCII case and match `%` and `_` literally.\nA null number or text field matches no filter, even `ne`.\n\nA malformed filter, unknown field, disallowed operator, or invalid value returns a `validation`\nproblem on the parameter.\n",
         "maxItems": 32,
         "items": {
           "type": "string",
           "maxLength": 1024
         }
       },
+      "FacetMode": {
+        "type": "string",
+        "description": "`disjunctive` ignores filters on the facet's own field. Each value counts all items that match it under the\nremaining filters, including items already selected. `conjunctive` counts within the filtered list.\n",
+        "enum": [
+          "disjunctive",
+          "conjunctive"
+        ],
+        "default": "disjunctive"
+      },
       "Track": {
         "type": "object",
-        "description": "A track: one audio file in a library. The required properties are always sent. The optional ones are\nextras, sent only when named in `include`. An object extra sends only the members named, as in\n`include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can\nsort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list\nof operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`\nmaps each to `true` or its operators. On a map of objects (`participants`), they name the members of each\nentry, as in `participants.\u003crole\u003e.name`.\n",
+        "description": "A track: one audio file in a library. The required properties are always sent. The optional ones are\nextras, sent only when named in `include`. An object extra sends only the members named, as in\n`include=audio.bitRate`, or all of them when named alone. `x-sortable` marks the properties a track list can\nsort by, and `x-filterable` the ones it can filter by: `true` for every operator of the field's type, or a list\nof operators. On an object or list property, both name members: `x-sortable` lists them, and `x-filterable`\nmaps each to `true` or its operators. On a map of objects (`participants`), they name the members of each\nentry, as in `participants.\u003crole\u003e.name`. `x-granularities` lists the granularities a field supports as a bucket\nfield, and `x-aggregates` its statistics: a list on a scalar or ref property, and a map from member to list on\nan object property. A ref property (one whose objects have `id` and `name`) is keyed by id.\n",
         "required": [
           "id",
           "title",
@@ -1837,13 +2286,19 @@
             "type": "string",
             "x-sortable": true,
             "x-filterable": true,
+            "x-granularities": [
+              "value",
+              "letter"
+            ],
             "description": "Track title. Falls back to the file name when the file has no title tag."
           },
           "release": {
             "description": "The release (album) the track belongs to. Null when the file has no album tag.",
             "nullable": true,
             "x-sortable": [
-              "name"
+              "name",
+              "year",
+              "addedAt"
             ],
             "x-filterable": {
               "id": [
@@ -1854,6 +2309,9 @@
               ],
               "name": true
             },
+            "x-granularities": [
+              "value"
+            ],
             "allOf": [
               {
                 "$ref": "#/components/schemas/EntityRef"
@@ -1864,6 +2322,10 @@
             "type": "string",
             "nullable": true,
             "x-sortable": true,
+            "x-granularities": [
+              "value",
+              "letter"
+            ],
             "description": "Track artists as one display string, for example `Artist A feat. Artist B`. Null when the file has no artist tag."
           },
           "artists": {
@@ -1880,6 +2342,9 @@
               ],
               "name": true
             },
+            "x-granularities": [
+              "value"
+            ],
             "description": "Track artists, in tag order. Empty when the file has no artist tag. The same list as `participants.artist`.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -1889,6 +2354,10 @@
             "type": "string",
             "nullable": true,
             "x-sortable": true,
+            "x-granularities": [
+              "value",
+              "letter"
+            ],
             "description": "Release artists as one display string. Null when the track has no release artist."
           },
           "releaseArtists": {
@@ -1905,6 +2374,9 @@
               ],
               "name": true
             },
+            "x-granularities": [
+              "value"
+            ],
             "description": "Release artists, in tag order. Empty when the track has no release artist. The same list as `participants.releaseartist`.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -1915,6 +2387,9 @@
             "nullable": true,
             "x-sortable": true,
             "x-filterable": true,
+            "x-granularities": [
+              "value"
+            ],
             "description": "Track number within its disc. Null when the file has none."
           },
           "discNumber": {
@@ -1922,6 +2397,9 @@
             "nullable": true,
             "x-sortable": true,
             "x-filterable": true,
+            "x-granularities": [
+              "value"
+            ],
             "description": "Disc number within the release. Null when the file has none."
           },
           "discSubtitle": {
@@ -1935,6 +2413,14 @@
             "nullable": true,
             "x-sortable": true,
             "x-filterable": true,
+            "x-granularities": [
+              "value",
+              "decade"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "Year of `dates.recordingDate`, so it follows the same rules. Null when the file has no date tags."
           },
           "genres": {
@@ -1951,6 +2437,9 @@
               ],
               "name": true
             },
+            "x-granularities": [
+              "value"
+            ],
             "description": "Genres from the file's tags. Empty when it has none. `GET /genres` lists them all. A `genres.name` filter with\n`eq`, `ne`, `in` or `notIn` ignores case.\n",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -1961,6 +2450,11 @@
             "format": "float",
             "x-sortable": true,
             "x-filterable": true,
+            "x-aggregates": [
+              "sum",
+              "min",
+              "max"
+            ],
             "description": "Duration in seconds."
           },
           "compilation": {
@@ -1983,9 +2477,13 @@
               "in",
               "notIn"
             ],
+            "x-granularities": [
+              "value"
+            ],
             "enum": [
               "explicit",
-              "clean"
+              "clean",
+              null
             ]
           },
           "addedAt": {
@@ -1993,6 +2491,15 @@
             "format": "date-time",
             "x-sortable": true,
             "x-filterable": true,
+            "x-granularities": [
+              "year",
+              "month",
+              "day"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "When the track was added: its first scan time by default; the server can use the file's modification or creation time instead."
           },
           "updatedAt": {
@@ -2000,6 +2507,15 @@
             "format": "date-time",
             "x-sortable": true,
             "x-filterable": true,
+            "x-granularities": [
+              "year",
+              "month",
+              "day"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "When the file was last modified."
           },
           "tags": {
@@ -2007,6 +2523,9 @@
             "x-module": "tags",
             "x-sortable": true,
             "x-filterable": true,
+            "x-granularities": [
+              "value"
+            ],
             "description": "Tags read from the file, by tag name. `include=tags` sends every stored tag; `include=tags.\u003cname\u003e` sends\nonly the named tags, with an empty array for a tag the track does not have, for example\n`include=tags.mood,tags.grouping`. Tags with their own track property, such as `title` or `artist`, are not\nrepeated here, but `genre` is: `genres` sends the same genres with their ids.\nFor a tag that `GET /fields` lists with `tags.\u003cname\u003e.id`, that field matches the ids of its values, which\n`GET /tags/{name}` lists when the tag is `browsable`, and `tags.\u003cname\u003e` (or `tags.\u003cname\u003e.name`) with `eq`, `ne`,\n`in` or `notIn` matches values ignoring case.\n",
             "additionalProperties": {
               "type": "array",
@@ -2031,6 +2550,9 @@
               "name": true,
               "subRole": true
             },
+            "x-granularities": [
+              "value"
+            ],
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -2088,6 +2610,29 @@
               "bitDepth": true,
               "channels": true
             },
+            "x-granularities": {
+              "codec": [
+                "value"
+              ],
+              "bitRate": [
+                "value"
+              ],
+              "sampleRate": [
+                "value"
+              ],
+              "bitDepth": [
+                "value"
+              ],
+              "channels": [
+                "value"
+              ]
+            },
+            "x-aggregates": {
+              "bitRate": [
+                "min",
+                "max"
+              ]
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackAudio"
@@ -2096,10 +2641,29 @@
           },
           "dates": {
             "description": "Dates from the file's tags.",
+            "x-sortable": [
+              "recordingDate",
+              "originalDate",
+              "releaseDate"
+            ],
             "x-filterable": {
               "recordingDate": true,
               "originalDate": true,
               "releaseDate": true
+            },
+            "x-granularities": {
+              "recordingDate": [
+                "decade",
+                "year"
+              ],
+              "originalDate": [
+                "decade",
+                "year"
+              ],
+              "releaseDate": [
+                "decade",
+                "year"
+              ]
             },
             "allOf": [
               {
@@ -2117,6 +2681,9 @@
                 "notIn"
               ]
             },
+            "x-granularities": [
+              "value"
+            ],
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackLibrary"
@@ -2135,11 +2702,118 @@
               "size": true,
               "path": true
             },
+            "x-granularities": {
+              "suffix": [
+                "value"
+              ]
+            },
+            "x-aggregates": {
+              "size": [
+                "sum",
+                "min",
+                "max"
+              ]
+            },
             "allOf": [
               {
                 "$ref": "#/components/schemas/TrackFile"
               }
             ]
+          }
+        }
+      },
+      "Section": {
+        "description": "A bucket that overlaps the page, with its whole `count` and the `offset` of its first item, even when it started on an earlier page.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Bucket"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "sections": {
+                "type": "array",
+                "description": "The second level of a two-level `sections`, inside this section.",
+                "items": {
+                  "$ref": "#/components/schemas/Bucket"
+                }
+              }
+            }
+          }
+        ]
+      },
+      "BucketIndex": {
+        "type": "object",
+        "description": "The buckets of the whole list, in list order, each with the offset of its first item.",
+        "required": [
+          "field",
+          "granularity",
+          "buckets",
+          "hasMore"
+        ],
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "The bucket field, as requested."
+          },
+          "granularity": {
+            "$ref": "#/components/schemas/Granularity"
+          },
+          "buckets": {
+            "type": "array",
+            "description": "At most 500 buckets, in list order.",
+            "items": {
+              "$ref": "#/components/schemas/Bucket"
+            }
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "Whether the list has more buckets than `buckets` holds."
+          }
+        }
+      },
+      "Facet": {
+        "type": "object",
+        "description": "The top values of a bucket field over the list, by count, with the values an active filter selects wherever they\nrank. Buckets have a null `offset`, since they do not follow the list order, and say whether a filter selects them\nin `selected`.\n",
+        "required": [
+          "buckets",
+          "total",
+          "hasMore"
+        ],
+        "properties": {
+          "buckets": {
+            "type": "array",
+            "description": "At most `facetLimit` values, most items first and ties by label, then each selected value past them. A\nselected value that items in the user's libraries have, but none under the current filters, comes last with\n`count` 0. A selected value that no item in the user's libraries has is left out.\n",
+            "items": {
+              "$ref": "#/components/schemas/Bucket"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "description": "Values with at least one item."
+          },
+          "hasMore": {
+            "type": "boolean",
+            "description": "Whether some values with items are not in `buckets`."
+          }
+        }
+      },
+      "FieldStats": {
+        "type": "object",
+        "description": "The aggregates of a field over a list, only those `GET /fields` lists for it. `min` and `max` have the field's\ntype: a number, or a string for dates and times. Each is null when no item has a value.\n",
+        "properties": {
+          "sum": {
+            "type": "number",
+            "format": "double",
+            "description": "The total of the field's values."
+          },
+          "min": {
+            "nullable": true,
+            "description": "The lowest value. Null when no item has a value."
+          },
+          "max": {
+            "nullable": true,
+            "description": "The highest value. Null when no item has a value."
           }
         }
       },
@@ -2345,57 +3019,101 @@
           }
         }
       },
-      "ReleaseList": {
+      "Bucket": {
         "type": "object",
-        "description": "A page of releases.",
+        "description": "A group of a list's items by a bucket field: one value, ref, letter or period. In `sections` and `index`, the\nbuckets follow the list order and are contiguous: rows `offset` to `offset + count - 1` are exactly the bucket.\n",
         "required": [
-          "items",
-          "total",
+          "key",
+          "label",
+          "value",
+          "ref",
+          "count",
           "offset",
-          "limit"
+          "filter"
         ],
         "properties": {
-          "items": {
-            "type": "array",
-            "description": "Releases on this page, in the requested order.",
-            "items": {
-              "$ref": "#/components/schemas/Release"
-            }
+          "key": {
+            "type": "string",
+            "description": "Opaque id of the bucket, unique within its block and stable for the same data. For refs, the ref's id. The\nempty string for the bucket of items without a value.\n"
           },
-          "total": {
-            "type": "integer",
+          "label": {
+            "type": "string",
             "nullable": true,
-            "description": "Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`."
+            "description": "Display text: the ref's name, the letter (`#` for anything but `A` to `Z`), `1990s` for a decade, or the value. Null for the bucket of items without a value."
+          },
+          "value": {
+            "nullable": true,
+            "description": "The typed value of a scalar bucket field, a number or a string. Null for refs, letters and the null bucket."
+          },
+          "ref": {
+            "description": "The ref of a ref bucket field. Null for scalar fields and the null bucket.",
+            "nullable": true,
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/EntityRef"
+              }
+            ]
+          },
+          "count": {
+            "type": "integer",
+            "description": "Items in the bucket, or rows in an expanded list."
           },
           "offset": {
             "type": "integer",
-            "description": "Zero-based index of the first returned item."
+            "nullable": true,
+            "description": "Position in the list of the bucket's first item. Null when the bucket does not follow the list order."
           },
-          "limit": {
-            "type": "integer",
-            "description": "Maximum number of items in this page."
-          },
-          "seed": {
+          "filter": {
             "type": "string",
-            "description": "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+            "nullable": true,
+            "description": "A `filter` value that narrows the list to this bucket, for example `release.id:2X5BgBNyjPAbR6ufzrv2IR` or\n`year:between:1990,1999`. Null when no filter selects exactly the bucket's items: for the null bucket, every\n`letter` bucket, a text bucket whose items spell the value in more than one way, and every bucket of a field\nthe list cannot filter by (`GET /fields` lists the filterable ones).\n"
+          },
+          "selected": {
+            "type": "boolean",
+            "description": "For facets, whether an active filter selects this bucket."
           }
         }
       },
-      "ReleaseResponse": {
-        "type": "object",
-        "description": "One release, under `item`, so the response can gain top-level members later without breaking clients.",
-        "required": [
-          "item"
-        ],
-        "properties": {
-          "item": {
-            "$ref": "#/components/schemas/Release"
+      "Granularity": {
+        "type": "string",
+        "description": "How a bucket field groups its values: `value` gives one bucket per distinct value or ref id, `letter` one per\nfirst letter (`A` to `Z`, and `#` for anything else), and `decade`, `year`, `month` or `day` one per period of a\nnumber or date. New granularities may be added.\n",
+        "enum": [
+          "value",
+          "letter",
+          "decade",
+          "year",
+          "month",
+          "day"
+        ]
+      },
+      "FacetValue": {
+        "description": "A value of the field, with the number of the base list's items that have it.",
+        "allOf": [
+          {
+            "$ref": "#/components/schemas/Bucket"
+          },
+          {
+            "type": "object",
+            "properties": {
+              "item": {
+                "description": "With `include=item`, the release or artist the value names. Null when it does not exist or is hidden, as for\nthe null value.\n",
+                "nullable": true,
+                "anyOf": [
+                  {
+                    "$ref": "#/components/schemas/Release"
+                  },
+                  {
+                    "$ref": "#/components/schemas/Artist"
+                  }
+                ]
+              }
+            }
           }
-        }
+        ]
       },
       "Release": {
         "type": "object",
-        "description": "A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.\nThe optional ones are extras, sent only when named in `include`. An object extra sends only the members named,\nas in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the\nproperties a release list can sort and filter by, with the same rules as on `Track`.\n",
+        "description": "A release (album): the tracks the scanner groups by their album tags. The required properties are always sent.\nThe optional ones are extras, sent only when named in `include`. An object extra sends only the members named,\nas in `include=dates.releaseDate`, or all of them when named alone. `x-sortable` and `x-filterable` mark the\nproperties a release list can sort and filter by, and `x-granularities` and `x-aggregates` the ones it can group and\nsum up, with the same rules as on `Track`.\n",
         "required": [
           "id",
           "name",
@@ -2418,12 +3136,20 @@
             "type": "string",
             "x-sortable": true,
             "x-filterable": true,
+            "x-granularities": [
+              "value",
+              "letter"
+            ],
             "description": "Release name, from the album tag."
           },
           "displayArtist": {
             "type": "string",
             "nullable": true,
             "x-sortable": true,
+            "x-granularities": [
+              "value",
+              "letter"
+            ],
             "description": "Release artists as one display string, for example `Artist A \u0026 Artist B`. Null when the release has no release artist."
           },
           "artists": {
@@ -2440,6 +3166,9 @@
               ],
               "name": true
             },
+            "x-granularities": [
+              "value"
+            ],
             "description": "Release artists, in tag order. Empty when the release has none. The same list as `participants.releaseartist`; the artists of its tracks are in `participants.artist`.",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -2450,6 +3179,14 @@
             "nullable": true,
             "x-sortable": true,
             "x-filterable": true,
+            "x-granularities": [
+              "value",
+              "decade"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "The latest year of the release's tracks. Null when none has a date."
           },
           "genres": {
@@ -2466,6 +3203,9 @@
               ],
               "name": true
             },
+            "x-granularities": [
+              "value"
+            ],
             "description": "Genres of the release's tracks. Empty when they have none. A `genres.name` filter with `eq`, `ne`, `in` or\n`notIn` ignores case.\n",
             "items": {
               "$ref": "#/components/schemas/EntityRef"
@@ -2475,6 +3215,11 @@
             "type": "integer",
             "x-sortable": true,
             "x-filterable": true,
+            "x-aggregates": [
+              "sum",
+              "min",
+              "max"
+            ],
             "description": "Number of tracks."
           },
           "duration": {
@@ -2482,6 +3227,11 @@
             "format": "float",
             "x-sortable": true,
             "x-filterable": true,
+            "x-aggregates": [
+              "sum",
+              "min",
+              "max"
+            ],
             "description": "Total duration in seconds."
           },
           "compilation": {
@@ -2499,9 +3249,13 @@
               "in",
               "notIn"
             ],
+            "x-granularities": [
+              "value"
+            ],
             "enum": [
               "explicit",
-              "clean"
+              "clean",
+              null
             ]
           },
           "addedAt": {
@@ -2509,6 +3263,15 @@
             "format": "date-time",
             "x-sortable": true,
             "x-filterable": true,
+            "x-granularities": [
+              "year",
+              "month",
+              "day"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "When the release was added: the first scan time of its oldest track by default; the server can use the files' modification or creation times instead."
           },
           "updatedAt": {
@@ -2516,6 +3279,15 @@
             "format": "date-time",
             "x-sortable": true,
             "x-filterable": true,
+            "x-granularities": [
+              "year",
+              "month",
+              "day"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
             "description": "When the newest of its files was last modified."
           },
           "tags": {
@@ -2523,6 +3295,9 @@
             "x-module": "tags",
             "x-sortable": true,
             "x-filterable": true,
+            "x-granularities": [
+              "value"
+            ],
             "description": "Release-level tags, by tag name: the tags the server maps as album tags. `include=tags` sends every stored\ntag; `include=tags.\u003cname\u003e` sends only the named tags, with an empty array for a tag the release does not\nhave, for example `include=tags.releasetype`. `tags.\u003cname\u003e` accepts only release-level tag names.\nFor a tag that `GET /fields` lists with `tags.\u003cname\u003e.id`, that field matches the ids of its values, which\n`GET /tags/{name}` lists when the tag is `browsable`, and `tags.\u003cname\u003e` (or `tags.\u003cname\u003e.name`) with `eq`, `ne`,\n`in` or `notIn` matches values ignoring case.\n",
             "additionalProperties": {
               "type": "array",
@@ -2547,6 +3322,9 @@
               "name": true,
               "subRole": true
             },
+            "x-granularities": [
+              "value"
+            ],
             "additionalProperties": {
               "type": "array",
               "items": {
@@ -2586,10 +3364,29 @@
           },
           "dates": {
             "description": "Dates from the tracks' tags.",
+            "x-sortable": [
+              "recordingDate",
+              "originalDate",
+              "releaseDate"
+            ],
             "x-filterable": {
               "recordingDate": true,
               "originalDate": true,
               "releaseDate": true
+            },
+            "x-granularities": {
+              "recordingDate": [
+                "decade",
+                "year"
+              ],
+              "originalDate": [
+                "decade",
+                "year"
+              ],
+              "releaseDate": [
+                "decade",
+                "year"
+              ]
             },
             "allOf": [
               {
@@ -2607,6 +3404,9 @@
                 "notIn"
               ]
             },
+            "x-granularities": [
+              "value"
+            ],
             "allOf": [
               {
                 "$ref": "#/components/schemas/ReleaseLibrary"
@@ -2618,12 +3418,150 @@
             "format": "int64",
             "x-sortable": true,
             "x-filterable": true,
+            "x-aggregates": [
+              "sum",
+              "min",
+              "max"
+            ],
             "description": "Total size of the release's files in bytes."
           },
           "missing": {
             "type": "boolean",
             "x-filterable": true,
             "description": "Whether all of the release's files were missing from the last scan. Lists leave missing releases out unless a filter names `missing`."
+          }
+        }
+      },
+      "Artist": {
+        "type": "object",
+        "description": "An artist credited in one or more of the caller's libraries. Each artist appears once, even with several\nroles or libraries. Counts use the roles and libraries selected by the filters. Use `include`\nto request optional fields. Sorting or filtering by a count does not add it to the response.\n",
+        "required": [
+          "id",
+          "name",
+          "addedAt",
+          "updatedAt"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Artist id, as used in track and release credits."
+          },
+          "name": {
+            "type": "string",
+            "x-sortable": true,
+            "x-filterable": true,
+            "x-granularities": [
+              "value",
+              "letter"
+            ],
+            "description": "Artist name."
+          },
+          "releaseCount": {
+            "type": "integer",
+            "x-sortable": true,
+            "x-filterable": true,
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
+            "description": "Number of distinct releases that credit the artist. Tracks without an album tag add no release."
+          },
+          "trackCount": {
+            "type": "integer",
+            "x-sortable": true,
+            "x-filterable": true,
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
+            "description": "Number of distinct tracks that credit the artist."
+          },
+          "addedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "x-sortable": true,
+            "x-filterable": true,
+            "x-granularities": [
+              "year",
+              "month",
+              "day"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
+            "description": "When the server first added the artist. Null if unknown."
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "x-sortable": true,
+            "x-filterable": true,
+            "x-granularities": [
+              "year",
+              "month",
+              "day"
+            ],
+            "x-aggregates": [
+              "min",
+              "max"
+            ],
+            "description": "When the server last updated the artist. Null if unknown."
+          },
+          "roles": {
+            "type": "array",
+            "x-sortable": true,
+            "x-filterable": [
+              "eq",
+              "ne",
+              "in",
+              "notIn"
+            ],
+            "description": "All roles in the matching libraries, in alphabetical order, even when a filter selects one role.",
+            "items": {
+              "$ref": "#/components/schemas/ArtistRole"
+            }
+          },
+          "libraries": {
+            "type": "array",
+            "x-filterable": {
+              "id": [
+                "eq",
+                "ne",
+                "in",
+                "notIn"
+              ]
+            },
+            "description": "Accessible libraries that match the library filter and credit the artist in a selected role.",
+            "items": {
+              "$ref": "#/components/schemas/EntityRef"
+            }
+          },
+          "sortName": {
+            "type": "string",
+            "nullable": true,
+            "x-sortable": true,
+            "x-filterable": true,
+            "description": "Artist sort tag. Null when absent."
+          },
+          "biography": {
+            "type": "string",
+            "nullable": true,
+            "description": "Biography already stored on the server. Null when absent."
+          },
+          "musicBrainzId": {
+            "type": "string",
+            "format": "uuid",
+            "nullable": true,
+            "x-filterable": true,
+            "description": "MusicBrainz artist id from the artist's tags. Null when absent."
+          },
+          "missing": {
+            "type": "boolean",
+            "x-filterable": true,
+            "description": "Whether all the artist's releases were missing from the last scan."
           }
         }
       },
@@ -2713,6 +3651,86 @@
           }
         }
       },
+      "ArtistRole": {
+        "type": "string",
+        "description": "A role credited to an artist. Tracks and releases use these names as keys in `participants`.\nCurrent roles include `arranger`, `artist`, `composer`, `conductor`, `director`, `djmixer`, `engineer`,\n`lyricist`, `mixer`, `performer`, `producer`, `releaseartist` and `remixer`. Clients must accept new names.\n\nTo discover the roles a server supports, look for `participants.\u003crole\u003e.name` in\n`GET /fields?entity=track` or `GET /fields?entity=release`.\n"
+      },
+      "ReleaseList": {
+        "type": "object",
+        "description": "A page of releases.",
+        "required": [
+          "items",
+          "total",
+          "offset",
+          "limit"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "description": "Releases on this page, in the requested order.",
+            "items": {
+              "$ref": "#/components/schemas/Release"
+            }
+          },
+          "total": {
+            "type": "integer",
+            "nullable": true,
+            "description": "Total number of releases matching the request, ignoring pagination. Null when the request has `total=false`."
+          },
+          "offset": {
+            "type": "integer",
+            "description": "Zero-based index of the first returned item."
+          },
+          "limit": {
+            "type": "integer",
+            "description": "Maximum number of items in this page."
+          },
+          "seed": {
+            "type": "string",
+            "description": "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+          },
+          "expandedBy": {
+            "type": "string",
+            "description": "The multi-valued field that expands the list, such as `genres` or `participants.composer`. A release appears\nonce per value, in each value's section. Pagination, `total`, section counts and index counts refer to\nthese rows. Facet counts and statistics still use distinct releases.\n"
+          },
+          "sections": {
+            "type": "array",
+            "description": "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page.",
+            "items": {
+              "$ref": "#/components/schemas/Section"
+            }
+          },
+          "index": {
+            "$ref": "#/components/schemas/BucketIndex"
+          },
+          "facets": {
+            "type": "object",
+            "description": "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Facet"
+            }
+          },
+          "stats": {
+            "type": "object",
+            "description": "With `stats`: each requested field with its aggregates.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldStats"
+            }
+          }
+        }
+      },
+      "ReleaseResponse": {
+        "type": "object",
+        "description": "One release, under `item`, so the response can gain top-level members later without breaking clients.",
+        "required": [
+          "item"
+        ],
+        "properties": {
+          "item": {
+            "$ref": "#/components/schemas/Release"
+          }
+        }
+      },
       "ArtistList": {
         "type": "object",
         "description": "A page of artists.",
@@ -2746,6 +3764,30 @@
           "seed": {
             "type": "string",
             "description": "The seed of a random order, present only for `sort=random`. Send it back as `seed` to get the same order on later pages."
+          },
+          "sections": {
+            "type": "array",
+            "description": "With `sections`: the buckets that overlap this page, in list order. Empty for an empty page.",
+            "items": {
+              "$ref": "#/components/schemas/Section"
+            }
+          },
+          "index": {
+            "$ref": "#/components/schemas/BucketIndex"
+          },
+          "facets": {
+            "type": "object",
+            "description": "With `facets`: each requested field, keyed as sent (`year:decade`), with its top values.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/Facet"
+            }
+          },
+          "stats": {
+            "type": "object",
+            "description": "With `stats`: each requested field with its aggregates.",
+            "additionalProperties": {
+              "$ref": "#/components/schemas/FieldStats"
+            }
           }
         }
       },
@@ -2760,113 +3802,6 @@
             "$ref": "#/components/schemas/Artist"
           }
         }
-      },
-      "Artist": {
-        "type": "object",
-        "description": "An artist credited in one or more of the caller's libraries. Each artist appears once, even with several\nroles or libraries. Counts use the roles and libraries selected by the filters. Use `include`\nto request optional fields. Sorting or filtering by a count does not add it to the response.\n",
-        "required": [
-          "id",
-          "name",
-          "addedAt",
-          "updatedAt"
-        ],
-        "properties": {
-          "id": {
-            "type": "string",
-            "description": "Artist id, as used in track and release credits."
-          },
-          "name": {
-            "type": "string",
-            "x-sortable": true,
-            "x-filterable": true,
-            "description": "Artist name."
-          },
-          "releaseCount": {
-            "type": "integer",
-            "x-sortable": true,
-            "x-filterable": true,
-            "description": "Number of distinct releases that credit the artist. Tracks without an album tag add no release."
-          },
-          "trackCount": {
-            "type": "integer",
-            "x-sortable": true,
-            "x-filterable": true,
-            "description": "Number of distinct tracks that credit the artist."
-          },
-          "addedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "x-sortable": true,
-            "x-filterable": true,
-            "description": "When the server first added the artist. Null if unknown."
-          },
-          "updatedAt": {
-            "type": "string",
-            "format": "date-time",
-            "nullable": true,
-            "x-sortable": true,
-            "x-filterable": true,
-            "description": "When the server last updated the artist. Null if unknown."
-          },
-          "roles": {
-            "type": "array",
-            "x-sortable": true,
-            "x-filterable": [
-              "eq",
-              "ne",
-              "in",
-              "notIn"
-            ],
-            "description": "All roles in the matching libraries, in alphabetical order, even when a filter selects one role.",
-            "items": {
-              "$ref": "#/components/schemas/ArtistRole"
-            }
-          },
-          "libraries": {
-            "type": "array",
-            "x-filterable": {
-              "id": [
-                "eq",
-                "ne",
-                "in",
-                "notIn"
-              ]
-            },
-            "description": "Accessible libraries that match the library filter and credit the artist in a selected role.",
-            "items": {
-              "$ref": "#/components/schemas/EntityRef"
-            }
-          },
-          "sortName": {
-            "type": "string",
-            "nullable": true,
-            "x-sortable": true,
-            "x-filterable": true,
-            "description": "Artist sort tag. Null when absent."
-          },
-          "biography": {
-            "type": "string",
-            "nullable": true,
-            "description": "Biography already stored on the server. Null when absent."
-          },
-          "musicBrainzId": {
-            "type": "string",
-            "format": "uuid",
-            "nullable": true,
-            "x-filterable": true,
-            "description": "MusicBrainz artist id from the artist's tags. Null when absent."
-          },
-          "missing": {
-            "type": "boolean",
-            "x-filterable": true,
-            "description": "Whether all the artist's releases were missing from the last scan."
-          }
-        }
-      },
-      "ArtistRole": {
-        "type": "string",
-        "description": "A role credited to an artist. Tracks and releases use these names as keys in `participants`.\nCurrent roles include `arranger`, `artist`, `composer`, `conductor`, `director`, `djmixer`, `engineer`,\n`lyricist`, `mixer`, `performer`, `producer`, `releaseartist` and `remixer`. Clients must accept new names.\n\nTo discover the roles a server supports, look for `participants.\u003crole\u003e.name` in\n`GET /fields?entity=track` or `GET /fields?entity=release`.\n"
       },
       "GenreList": {
         "type": "object",
@@ -2956,7 +3891,10 @@
           "sortable",
           "filterable",
           "browsable",
-          "base"
+          "base",
+          "granularities",
+          "multiValued",
+          "aggregates"
         ],
         "properties": {
           "name": {
@@ -2987,13 +3925,31 @@
           },
           "base": {
             "type": "boolean",
-            "description": "Whether every item carries the field. Other fields are sent only when named in `include`."
+            "description": "Whether every item carries the field. Use `include` for optional response fields.\nOn tracks, `release.year` and `release.addedAt` are sort keys only. `include` rejects both.\n"
+          },
+          "granularities": {
+            "type": "array",
+            "description": "The granularities the field supports as a bucket field. Empty when it cannot be one.",
+            "items": {
+              "$ref": "#/components/schemas/Granularity"
+            }
+          },
+          "multiValued": {
+            "type": "boolean",
+            "description": "Whether an item can have more than one value of the field. Sections on it expand the list."
+          },
+          "aggregates": {
+            "type": "array",
+            "description": "The statistics the field supports. Empty when it has none.",
+            "items": {
+              "$ref": "#/components/schemas/Aggregate"
+            }
           }
         }
       },
       "FieldType": {
         "type": "string",
-        "description": "The type of a field's values, which decides its filter operators and the form of a filter value: `string` as\nis, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,\n`dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`\nas a UUID. New types may be added.\n",
+        "description": "The type of a field's values, which decides its filter operators and the form of a filter value: `string` as\nis, `integer` as a whole number, `number` as a decimal number, `date` as `YYYY`, `YYYY-MM` or `YYYY-MM-DD`,\n`dateTime` as `YYYY-MM-DD` (midnight UTC) or an RFC 3339 timestamp, `boolean` as `true` or `false`, and `uuid`\nas a UUID. A `ref` is a reference to another resource, an object with `id` and `name`: it is only a bucket field,\nand its `.id` and `.name` fields sort and filter. New types may be added.\n",
         "enum": [
           "string",
           "integer",
@@ -3001,7 +3957,8 @@
           "date",
           "dateTime",
           "boolean",
-          "uuid"
+          "uuid",
+          "ref"
         ]
       },
       "FilterOperator": {
@@ -3022,6 +3979,15 @@
           "notIn",
           "before",
           "after"
+        ]
+      },
+      "Aggregate": {
+        "type": "string",
+        "description": "A statistic over a field's values in a list. New aggregates may be added.",
+        "enum": [
+          "sum",
+          "min",
+          "max"
         ]
       }
     },
@@ -3157,6 +4123,18 @@
           "default": 100
         }
       },
+      "listLimit": {
+        "name": "limit",
+        "in": "query",
+        "description": "Maximum number of items to return. `0` returns no items, only `total` and the blocks the request asks for.",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 2000,
+          "default": 100
+        }
+      },
       "total": {
         "name": "total",
         "in": "query",
@@ -3170,7 +4148,7 @@
       "sort": {
         "name": "sort",
         "in": "query",
-        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,\n`displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`, `trackNumber`, `discNumber`, `year`,\n`duration`, `genres.name` for the first genre, `audio.codec`, `audio.bitRate`, `audio.sampleRate`, `audio.bitDepth`,\n`audio.channels`, `file.path`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.\u003cname\u003e` for a single tag (a\nlowercase tag name the server maps), and `participants.\u003crole\u003e.name` for the first artist in a role, for example\n`sort=tags.mood,-year`. A key does not need to be in `include`. `artists.name` and `participants.artist.name` sort\nthe same as `displayArtist`, and `releaseArtists.name` and `participants.releaseartist.name` the same as\n`displayReleaseArtist`.\n`title`, `release.name`, `displayArtist` and `displayReleaseArtist` sort by normalized names that ignore case and\naccents (release and artist names also ignore leading articles); when the server prefers sort tags, by the sort\ntags. As the last key, `release.name` also orders each release by disc and track number, and `displayArtist` and\n`displayReleaseArtist` by release, disc and track number. The server adds a hidden final key, so every order is total\nand stable. The default is `title`. `random` gives a\nrandom order and must be the only key; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
+        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `title`, `release.name`,\n`release.year`, `release.addedAt`, `displayArtist`, `displayReleaseArtist`, `artists.name`, `releaseArtists.name`,\n`trackNumber`, `discNumber`, `year`, `dates.recordingDate`, `dates.originalDate`, `dates.releaseDate`, `duration`,\n`genres.name` for the first genre, `audio.codec`, `audio.bitRate`, `audio.sampleRate`, `audio.bitDepth`,\n`audio.channels`, `file.path`, `file.size`, `file.suffix`, `addedAt`, `updatedAt`, `tags.\u003cname\u003e` for a single tag\n(a lowercase tag name the server maps), and `participants.\u003crole\u003e.name` for the first artist in a role, for example\n`sort=tags.mood,-year`. A key does not need to be in `include`. The `dates` keys sort dates as tagged: a date with\nonly a year comes before the full dates of that year, and items without the date come first in ascending order.\n`artists.name` and `participants.artist.name` sort the same as `displayArtist`, and `releaseArtists.name` and\n`participants.releaseartist.name` the same as `displayReleaseArtist`. `release.year` and `release.addedAt` sort by\nthe release's year and added time as `/releases` sorts them. `title`, `release.name`, `displayArtist` and\n`displayReleaseArtist` sort by normalized names that ignore case and accents (release and artist names also ignore\nleading articles); when the server prefers sort tags, by the sort tags. As the last key, `release.name` also orders\neach release by disc and track number, and `displayArtist` and `displayReleaseArtist` by release, disc and track\nnumber. Keys through `release` keep each release's tracks together. The server adds a hidden final key, so every\norder is total and stable. The default is `title`. `random` gives a random order and must be the only key; see\n`seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
         "required": false,
         "schema": {
           "type": "string",
@@ -3245,10 +4223,224 @@
           }
         }
       },
+      "sections": {
+        "name": "sections",
+        "in": "query",
+        "description": "Group headers for this page (module `grouping`): a bucket field as `field[:granularity]`, for example\n`sections=release` or `sections=year:decade`. `GET /fields` lists each field's granularities in `granularities`. The\nresponse's `sections` holds the buckets that overlap the page, in list order, each with its whole `count` and the\n`offset` of its first item. Sections must be contiguous, so the sort must keep each group together: for a scalar\nfield, the first sort key must be that field, and without a key for it the server puts it first, ascending; for a\nref field such as `release`, the leading sort keys that go through the ref (`release.year`, `release.name`) order\nthe sections, and without one the server orders them by the ref's default sort; the server then adds the ref's id,\nso same-name groups stay apart. Items with no value, such as tracks without a release, share one section with a\nnull `label`. A multi-valued field, such as `genres` or `participants.composer`, expands the list:\neach item appears once per value, in each value's section, and the response's `expandedBy` names the field. The\nsections then follow the values' names: a leading `\u003cfield\u003e.name` key (`tags.\u003cname\u003e` for a tag) sets their\ndirection, and without one the server puts them first, ascending. A second field, as in\n`sections=releaseArtists,release`, nests its sections under each first-level section's `sections`: each level\nfollows these rules in turn, on the sort keys after the previous level's, and only one level may be multi-valued.\nAfter a first level with a granularity, such as `year:decade`, the second level must be the same field, as in\n`sections=year:decade,year`: the list sorts by the field's own value, which would split another field's groups.\nA field the sort names in another place, `sort=random`, two multi-valued fields, or an unknown field or\ngranularity is a `validation` problem on field `sections`.\n",
+        "required": false,
+        "style": "form",
+        "explode": false,
+        "schema": {
+          "type": "array",
+          "maxItems": 2,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "example": [
+          "release"
+        ]
+      },
+      "index": {
+        "name": "index",
+        "in": "query",
+        "description": "A map of the whole list (module `grouping`): a bucket field as `field[:granularity]`, for example\n`index=title:letter`. The response's `index` holds the list's buckets in list order, each with the `offset` of its\nfirst item, so a client can jump to a letter by paging from its offset with the same `sort` and `sections`. A\ndescending sort returns the buckets in descending order. The field must be the first `sections` field, or else the\nfirst sort key (a key through the ref, such as `release.year`, for a ref field). A multi-valued field must be the\n`sections` field, which expands the list. At most 500 buckets, then `hasMore` is true. A `letter` index may have\nmore than one `#` bucket, each with its own `key`. Ask for it on the first page only. Another field, `sort=random`,\nor an unknown field or granularity is a `validation` problem on field `index`.\n",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 64
+        }
+      },
+      "facets": {
+        "name": "facets",
+        "in": "query",
+        "description": "Counts for filters (module `grouping`): up to 10 bucket fields as `field[:granularity]`, for example\n`facets=genres,year:decade`. The response's `facets` maps each field, as sent, to its top `facetLimit` values by\nitem count. Each count is of distinct items: a track with two genres counts once in each. Null values are left\nout. `selected` marks the values an active filter picks, which are returned even past the top values, unless no\nitem in the user's libraries has them (see `Facet`). Facets are not positional, so\nthey work with any sort, `random` included. Ask for them on the first page only. An unknown field or granularity\nis a `validation` problem on field `facets`.\n",
+        "required": false,
+        "style": "form",
+        "explode": false,
+        "schema": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "example": [
+          "genres"
+        ]
+      },
+      "facetLimit": {
+        "name": "facetLimit",
+        "in": "query",
+        "description": "Values per facet in `facets`, besides the selected ones.",
+        "required": false,
+        "schema": {
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 100,
+          "default": 10
+        }
+      },
+      "facetMode": {
+        "name": "facetMode",
+        "in": "query",
+        "description": "How `facets` count. By default each facet ignores the list's filters on its own field.",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/FacetMode"
+        }
+      },
+      "stats": {
+        "name": "stats",
+        "in": "query",
+        "description": "Totals of the list (module `grouping`): up to 10 fields, for example `stats=duration,year`. The response's `stats`\nmaps each field to the aggregates `GET /fields` lists for it in `aggregates`, over the distinct items of the whole\nlist: an expanded list still counts each item once. Null values are left out of `min` and `max`. Stats are not\npositional, so they work with any sort, `random` included. Ask for them on the first page only. A field without\naggregates is a `validation` problem on field `stats`.\n",
+        "required": false,
+        "style": "form",
+        "explode": false,
+        "schema": {
+          "type": "array",
+          "maxItems": 10,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        },
+        "example": [
+          "duration"
+        ]
+      },
+      "facetField": {
+        "name": "field",
+        "in": "path",
+        "required": true,
+        "description": "The bucket field to page, without a granularity (see `granularity`), for example `release`, `genres` or `year`.\n`GET /fields` lists each field's granularities in `granularities`. A field that cannot group is a `validation` problem\non field `field`.\n",
+        "schema": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "example": "release"
+      },
+      "granularity": {
+        "name": "granularity",
+        "in": "query",
+        "description": "How the field groups its values; `value` by default. A granularity the field lacks is a `validation` problem on\nfield `granularity`.\n",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/Granularity"
+        }
+      },
+      "listFilter": {
+        "name": "listFilter",
+        "in": "query",
+        "description": "The base list's `filter`, with the same fields, operators and rules as the list's own `filter`. Repeat it for each\ncondition, for example `listFilter=year:gte:2000\u0026listFilter=tags.mood:calm`.\n",
+        "required": false,
+        "style": "form",
+        "explode": true,
+        "example": [
+          "year:gte:2000"
+        ],
+        "schema": {
+          "$ref": "#/components/schemas/Filters"
+        }
+      },
+      "listIds": {
+        "name": "listIds",
+        "in": "query",
+        "description": "The base list's `ids`, with the same rules as the list's own `ids`.",
+        "required": false,
+        "style": "form",
+        "explode": false,
+        "example": [
+          "7Hc1q5H3nJcQbV6jZxW0aL",
+          "2X5BgBNyjPAbR6ufzrv2IR"
+        ],
+        "schema": {
+          "type": "array",
+          "maxItems": 200,
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      },
+      "listQ": {
+        "name": "listQ",
+        "in": "query",
+        "description": "The base list's `q`, a text filter on its items, with the same rules as the list's own `q`.",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "example": "beat abb"
+      },
+      "facetQ": {
+        "name": "q",
+        "in": "query",
+        "description": "Returns only values whose label matches this text: each word of `q` must match the start of a word in the label,\nignoring case and accents. For example, `bea` matches `The Beatles`. To filter the base list's items, use `listQ`.\n",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 256
+        },
+        "example": "bea"
+      },
+      "facetSort": {
+        "name": "sort",
+        "in": "query",
+        "description": "The order of the values: `-count` (the default, most items first), `count`, `label`, `-label`, or `list`. Equal\ncounts are ordered by label. For `release` and artist ref fields, it may also be the ref's own sort keys,\ncomma-separated: any `/releases` sort key but `random` for `release`, and `name`, `sortName`, `addedAt` or\n`updatedAt` for artists, for example `sort=-year` to show the newest releases first. `list` gives the values in the\norder of the list that `listSort` sorts, each with the `offset` of its first item, so it pages a jump map of any\nsize; it counts the items of that list, with every filter, and ignores `facetMode`. On a multi-valued field, it\ncounts the rows of the list expanded by the field, as `sections` expands it. `list` takes no `q`. Any other value\nis a `validation` problem on field `sort`.\n",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 64
+        },
+        "example": "-count"
+      },
+      "listSort": {
+        "name": "listSort",
+        "in": "query",
+        "description": "With `sort=list`: the sort of the base list, with the same keys and rules as the list's own `sort`. The field must\nlead it, as `index` requires: the field itself, or for a ref field such as `release` a key through the ref, such as\n`release.year`. A multi-valued field follows the rule of an expanded `sections` instead. Without `listSort`, the\nlist's default sort, which must also meet the rule. A sort that breaks the rule, or `listSort` without `sort=list`,\nis a `validation` problem on field `listSort`.\n",
+        "required": false,
+        "schema": {
+          "type": "string",
+          "maxLength": 512
+        },
+        "example": "-release.year"
+      },
+      "facetValueMode": {
+        "name": "facetMode",
+        "in": "query",
+        "description": "How the counts of the values treat the base list's filters on this field. By default (`disjunctive`) each value\nignores them, so it counts the items that have it, as if this field were not filtered. `conjunctive` counts within\nthe filtered list. Ignored with `sort=list`, which always counts within it.\n",
+        "required": false,
+        "schema": {
+          "$ref": "#/components/schemas/FacetMode"
+        }
+      },
+      "facetInclude": {
+        "name": "include",
+        "in": "query",
+        "description": "For `release` and artist ref fields: `item` adds to each value the release or artist it names, as `/releases` or\n`/artists` returns it. `item.\u003cextra\u003e` adds it with that extra, as the `include` of `/releases` or `/artists` takes\nit, for example `include=item.dates`. On any other field, any other name, or an extra the item lacks, it is a\n`validation` problem on field `include`.\n",
+        "required": false,
+        "style": "form",
+        "explode": false,
+        "schema": {
+          "type": "array",
+          "maxItems": 32,
+          "example": [
+            "item.dates"
+          ],
+          "items": {
+            "type": "string",
+            "maxLength": 64
+          }
+        }
+      },
       "releaseSort": {
         "name": "sort",
         "in": "query",
-        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `name`, `displayArtist`,\n`artists.name`, `year`, `trackCount`, `duration`, `size`, `addedAt`, `updatedAt`, `genres.name` for the first genre,\n`tags.\u003cname\u003e` for a single release-level tag, and `participants.\u003crole\u003e.name` for the first artist in a role.\nFor example, `sort=-year,name` shows the latest releases first. A key does not need to be in `include`.\n`artists.name` and `participants.releaseartist.name` sort the same as `displayArtist`.\n`name` and `displayArtist` sort by normalized names that ignore case, accents and leading articles; when the\nserver prefers sort tags, by the sort tags. As the last key, `name` also orders releases of the same name by\nrelease artist, and `displayArtist` orders each artist's releases by name. The server adds a hidden final key,\nso every order is total and stable. The default is `name`. `random` gives a random order and must be the only\nkey; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
+        "description": "Sort keys, comma-separated, each optionally prefixed with `-` for descending: `name`, `displayArtist`,\n`artists.name`, `year`, `dates.recordingDate`, `dates.originalDate`, `dates.releaseDate`, `trackCount`,\n`duration`, `size`, `addedAt`, `updatedAt`, `genres.name` for the first genre, `tags.\u003cname\u003e` for a single\nrelease-level tag, and `participants.\u003crole\u003e.name` for the first artist in a role.\nFor example, `sort=-year,name` shows the latest releases first. A key does not need to be in `include`. The\n`dates` keys sort dates as tagged: a date with only a year comes before the full dates of that year, and releases\nwithout the date come first in ascending order.\n`artists.name` and `participants.releaseartist.name` sort the same as `displayArtist`.\n`name` and `displayArtist` sort by normalized names that ignore case, accents and leading articles; when the\nserver prefers sort tags, by the sort tags. As the last key, `name` also orders releases of the same name by\nrelease artist, and `displayArtist` orders each artist's releases by name. The server adds a hidden final key,\nso every order is total and stable. The default is `name`. `random` gives a random order and must be the only\nkey; see `seed`. An unknown or repeated key is a `validation` problem on field `sort`.\n",
         "required": false,
         "schema": {
           "type": "string",

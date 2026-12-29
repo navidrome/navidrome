@@ -406,6 +406,25 @@ var _ = Describe("middlewares", func() {
 				call("10.0.0.1:1234", map[string]string{"X-Real-IP": "203.0.113.6"})
 				Expect(resolved).To(Equal("203.0.113.6"))
 			})
+			It("honours True-Client-IP from a trusted proxy", func() {
+				call("10.0.0.1:1234", map[string]string{"True-Client-IP": "203.0.113.7"})
+				Expect(resolved).To(Equal("203.0.113.7"))
+			})
+			It("prefers X-Real-IP over True-Client-IP when there is no X-Forwarded-For", func() {
+				call("10.0.0.1:1234", map[string]string{
+					"X-Real-IP":      "203.0.113.6",
+					"True-Client-IP": "203.0.113.7",
+				})
+				Expect(resolved).To(Equal("203.0.113.6"))
+			})
+			It("prefers X-Forwarded-For over X-Real-IP and True-Client-IP", func() {
+				call("10.0.0.1:1234", map[string]string{
+					"X-Forwarded-For": "203.0.113.5",
+					"X-Real-IP":       "203.0.113.6",
+					"True-Client-IP":  "203.0.113.7",
+				})
+				Expect(resolved).To(Equal("203.0.113.5"))
+			})
 			It("ignores forwarding headers when the peer is not a trusted proxy", func() {
 				call("198.51.100.9:1234", map[string]string{"X-Forwarded-For": "203.0.113.5"})
 				Expect(resolved).To(Equal("198.51.100.9"))
@@ -414,6 +433,57 @@ var _ = Describe("middlewares", func() {
 			It("keeps the peer address in the context for external auth", func() {
 				call("10.0.0.1:1234", map[string]string{"X-Forwarded-For": "203.0.113.5"})
 				Expect(proxyIP).To(Equal("10.0.0.1:1234"))
+			})
+		})
+
+		Context("with a pinned ClientIPHeader", func() {
+			pin := func(header string) {
+				conf.Update(func(c *conf.Options) {
+					c.ExtAuth.TrustedSources = "10.0.0.0/8"
+					c.ClientIPHeader = header
+				})
+			}
+			allHeaders := map[string]string{
+				"X-Forwarded-For":  "203.0.113.5",
+				"X-Real-IP":        "203.0.113.6",
+				"True-Client-IP":   "203.0.113.7",
+				"CF-Connecting-IP": "203.0.113.8",
+			}
+
+			DescribeTable("reads only the pinned header",
+				func(header, expected string) {
+					pin(header)
+					call("10.0.0.1:1234", allHeaders)
+					Expect(resolved).To(Equal(expected))
+				},
+				Entry("True-Client-IP", "True-Client-IP", "203.0.113.7"),
+				Entry("X-Real-IP", "X-Real-IP", "203.0.113.6"),
+				Entry("a custom header", "CF-Connecting-IP", "203.0.113.8"),
+				Entry("X-Forwarded-For", "X-Forwarded-For", "203.0.113.5"),
+			)
+			DescribeTable("uses the peer address, not another header, when the pinned header is unusable",
+				func(headers map[string]string) {
+					pin("True-Client-IP")
+					call("10.0.0.1:1234", headers)
+					Expect(resolved).To(Equal("10.0.0.1"))
+				},
+				Entry("missing", map[string]string{"X-Real-IP": "198.51.100.1", "X-Forwarded-For": "198.51.100.2"}),
+				Entry("not an IP", map[string]string{"True-Client-IP": "bogus", "X-Real-IP": "198.51.100.1"}),
+			)
+			It("walks a pinned X-Forwarded-For chain, named in any case, to the rightmost untrusted hop", func() {
+				pin("x-forwarded-for")
+				call("10.0.0.1:1234", map[string]string{"X-Forwarded-For": "198.51.100.66, 203.0.113.5, 10.0.0.2"})
+				Expect(resolved).To(Equal("203.0.113.5"))
+			})
+			It("ignores the pinned header when the peer is not a trusted proxy", func() {
+				pin("True-Client-IP")
+				call("198.51.100.9:1234", map[string]string{"True-Client-IP": "203.0.113.7"})
+				Expect(resolved).To(Equal("198.51.100.9"))
+			})
+			It("ignores the pinned header when no trusted sources are set", func() {
+				conf.Update(func(c *conf.Options) { c.ClientIPHeader = "True-Client-IP" })
+				call("10.0.0.1:1234", map[string]string{"True-Client-IP": "203.0.113.7"})
+				Expect(resolved).To(Equal("10.0.0.1"))
 			})
 		})
 
@@ -469,10 +539,12 @@ var _ = Describe("middlewares", func() {
 			handler = realIPMiddleware(ClientIPRateLimiter(2, time.Minute)(
 				http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { w.WriteHeader(http.StatusOK) })))
 		})
-		attempt := func(peer string, header, value string) int {
+		attempt := func(peer string, headerPairs ...string) int {
 			r := httptest.NewRequestWithContext(ctx, http.MethodPost, "/auth/login", nil)
 			r.RemoteAddr = peer
-			r.Header.Set(header, value)
+			for i := 0; i+1 < len(headerPairs); i += 2 {
+				r.Header.Set(headerPairs[i], headerPairs[i+1])
+			}
 			w := httptest.NewRecorder()
 			handler.ServeHTTP(w, r)
 			return w.Code
@@ -505,6 +577,17 @@ var _ = Describe("middlewares", func() {
 				Expect(attempt("10.0.0.1:3", "X-Forwarded-For", "203.0.113.1")).To(Equal(http.StatusTooManyRequests))
 				Expect(attempt("10.0.0.1:4", "X-Forwarded-For", "203.0.113.2")).To(Equal(http.StatusOK))
 			})
+
+			DescribeTable("keeps one bucket per client when a lower-precedence header is rotated",
+				func(proxySet, rotated string) {
+					Expect(attempt("10.0.0.1:1", proxySet, "203.0.113.1", rotated, "198.51.100.1")).To(Equal(http.StatusOK))
+					Expect(attempt("10.0.0.1:2", proxySet, "203.0.113.1", rotated, "198.51.100.2")).To(Equal(http.StatusOK))
+					Expect(attempt("10.0.0.1:3", proxySet, "203.0.113.1", rotated, "198.51.100.3")).To(Equal(http.StatusTooManyRequests))
+				},
+				Entry("X-Real-IP behind X-Forwarded-For", "X-Forwarded-For", "X-Real-IP"),
+				Entry("True-Client-IP behind X-Forwarded-For", "X-Forwarded-For", "True-Client-IP"),
+				Entry("True-Client-IP behind X-Real-IP", "X-Real-IP", "True-Client-IP"),
+			)
 		})
 	})
 })

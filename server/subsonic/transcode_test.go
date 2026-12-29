@@ -87,7 +87,7 @@ var _ = Describe("Transcode endpoints", func() {
 			Expect(err.Error()).To(ContainSubstring("Invalid data found when processing input"))
 			Expect(err.Error()).ToNot(ContainSubstring("/music/secret"))
 			var subErr subError
-			Expect(errors.As(err, &subErr)).To(BeTrue())
+			Expect(err).To(BeAssignableToError(&subErr))
 			Expect(subErr.code).To(Equal(responses.ErrorGeneric))
 		})
 
@@ -100,7 +100,7 @@ var _ = Describe("Transcode endpoints", func() {
 			Expect(err).To(HaveOccurred())
 			Expect(err.Error()).To(ContainSubstring("file not found"))
 			var subErr subError
-			Expect(errors.As(err, &subErr)).To(BeTrue())
+			Expect(err).To(BeAssignableToError(&subErr))
 			Expect(subErr.code).To(Equal(responses.ErrorDataNotFound))
 		})
 
@@ -111,9 +111,8 @@ var _ = Describe("Transcode endpoints", func() {
 			Expect(errors.Is(mockTD.decisionErr, fs.ErrNotExist)).To(BeTrue())
 			r := newJSONPostRequest("mediaId=song-1&mediaType=song", "{}")
 			_, err := router.GetTranscodeDecision(w, r)
-			Expect(err).To(HaveOccurred())
 			var subErr subError
-			Expect(errors.As(err, &subErr)).To(BeTrue())
+			Expect(err).To(BeAssignableToError(&subErr))
 			Expect(subErr.code).To(Equal(responses.ErrorGeneric))
 		})
 

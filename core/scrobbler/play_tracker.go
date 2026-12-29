@@ -146,7 +146,7 @@ func newPlayTracker(ds model.DataStore, broker events.Broker, pluginManager Plug
 		log.Debug("PlaybackSession expired", "clientId", info.PlayerId, "mediaId", info.MediaFile.ID, "state",
 			info.State, "username", info.Username, "userId", info.UserId)
 		if enableNowPlaying {
-			broker.SendBroadcastMessage(context.Background(), &events.NowPlayingCount{Count: m.Len()})
+			broker.SendBroadcastMessage(events.ToAdmins(context.Background()), &events.NowPlayingCount{Count: m.Len()})
 		}
 		ctx := request.WithUser(context.Background(), model.User{ID: info.UserId, UserName: info.Username})
 		if info.State != StateStopped {
@@ -258,9 +258,14 @@ func (p *playTracker) getActiveScrobblers() map[string]Scrobbler {
 	return combined
 }
 
-// hasPlayingSession reports whether clientId's current session is already playing mediaId.
-func (p *playTracker) hasPlayingSession(clientId, mediaId string) bool {
-	cur, err := p.playMap.Get(clientId)
+// sessionKey scopes a playback session to its user, as clients can share or omit a client id.
+func sessionKey(userId, clientId string) string {
+	return userId + "\x00" + clientId
+}
+
+// hasPlayingSession reports whether the session under key is already playing mediaId.
+func (p *playTracker) hasPlayingSession(key, mediaId string) bool {
+	cur, err := p.playMap.Get(key)
 	return err == nil && cur.MediaFile.ID == mediaId && cur.State == StatePlaying
 }
 
@@ -278,6 +283,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 	user, _ := request.UserFrom(ctx)
 	clientId := params.ClientId
 	client := params.ClientName
+	key := sessionKey(user.ID, clientId)
 
 	now := time.Now()
 
@@ -289,7 +295,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 	case StateStarting:
 		// Clients may send starting/playing unordered; a late "starting" must not downgrade
 		// a playing session, or position estimation freezes until the next report.
-		if p.hasPlayingSession(clientId, params.MediaId) {
+		if p.hasPlayingSession(key, params.MediaId) {
 			log.Trace(ctx, "Ignoring out-of-order starting report for playing session", "clientId", clientId, "mediaId", params.MediaId)
 			return nil
 		}
@@ -313,12 +319,12 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 		}
 		p.sessionsMu.Lock()
 		// re-check: a concurrent "playing" report may have created the session during the load above
-		if p.hasPlayingSession(clientId, params.MediaId) {
+		if p.hasPlayingSession(key, params.MediaId) {
 			p.sessionsMu.Unlock()
 			log.Trace(ctx, "Ignoring out-of-order starting report for playing session", "clientId", clientId, "mediaId", params.MediaId)
 			return nil
 		}
-		err = p.playMap.AddWithTTL(clientId, info, remainingTTL(mf.Duration, params.PositionMs, params.PlaybackRate))
+		err = p.playMap.AddWithTTL(key, info, remainingTTL(mf.Duration, params.PositionMs, params.PlaybackRate))
 		p.sessionsMu.Unlock()
 		if err != nil {
 			log.Warn(ctx, "Error adding PlaybackSession to cache", "clientId", clientId, "mediaId", params.MediaId, "state", params.State, err)
@@ -326,7 +332,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 		p.enqueuePlaybackReport(ctx, info, filtered)
 
 	case StatePlaying, StatePaused:
-		info, getErr := p.playMap.Get(clientId)
+		info, getErr := p.playMap.Get(key)
 		if getErr != nil || info.MediaFile.ID != params.MediaId {
 			mf, err := p.ds.MediaFile().GetWithParticipants(ctx, params.MediaId)
 			if err != nil {
@@ -353,7 +359,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 		}
 		log.Trace(ctx, "Updating PlaybackSession in cache", "clientId", clientId, "mediaId", params.MediaId, "state", params.State, "positionMs", params.PositionMs, "playbackRate", params.PlaybackRate, "ttl", ttl)
 		p.sessionsMu.Lock()
-		err := p.playMap.AddWithTTL(clientId, info, ttl)
+		err := p.playMap.AddWithTTL(key, info, ttl)
 		p.sessionsMu.Unlock()
 		if err != nil {
 			log.Warn(ctx, "Error updating PlaybackSession in cache", "clientId", clientId, "mediaId", params.MediaId, "state", params.State, err)
@@ -389,7 +395,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 			}
 		}
 		p.sessionsMu.Lock()
-		info, getErr := p.playMap.Get(clientId)
+		info, getErr := p.playMap.Get(key)
 		// A late stop for a previous track must not end the current session nor reach
 		// playback reporters, or presence-style plugins would clear the active track.
 		if getErr == nil && info.MediaFile.ID != params.MediaId {
@@ -397,7 +403,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 			log.Trace(ctx, "Ignoring out-of-order stopped report for different track", "clientId", clientId, "stoppedMediaId", params.MediaId, "currentMediaId", info.MediaFile.ID)
 			return nil
 		}
-		p.playMap.Remove(clientId)
+		p.playMap.Remove(key)
 		p.sessionsMu.Unlock()
 		stoppedInfo := PlaybackSession{
 			UserId:       user.ID,
@@ -430,7 +436,7 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 	}
 
 	if conf.Server().EnableNowPlaying {
-		p.broker.SendBroadcastMessage(ctx, &events.NowPlayingCount{Count: p.playMap.Len()})
+		p.broker.SendBroadcastMessage(events.ToAdmins(ctx), &events.NowPlayingCount{Count: p.playMap.Len()})
 	}
 
 	// NowPlaying gating, by design distinct from scrobble submission:
@@ -444,8 +450,8 @@ func (p *playTracker) ReportPlayback(ctx context.Context, params ReportPlaybackP
 		(params.State == StateStarting || params.State == StatePlaying) {
 		if filtered {
 			log.Debug(ctx, "Ignoring external NowPlaying update for filtered track", "mediaId", params.MediaId)
-		} else if info, err := p.playMap.Get(clientId); err == nil {
-			p.enqueueNowPlaying(ctx, clientId, user.ID, &info.MediaFile, int(params.PositionMs/1000))
+		} else if info, err := p.playMap.Get(key); err == nil {
+			p.enqueueNowPlaying(ctx, key, user.ID, &info.MediaFile, int(params.PositionMs/1000))
 		}
 	}
 

@@ -1,11 +1,11 @@
 type: object
 description: The user a grant belongs to.
-required: [id, userName, name, isAdmin, passwordChangeable]
+required: [id, username, name, isAdmin, passwordChangeable]
 properties:
   id:
     type: string
     description: User id.
-  userName:
+  username:
     type: string
     description: Login name.
   name:

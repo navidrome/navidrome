@@ -3,7 +3,6 @@ package apiv1
 import (
 	"context"
 
-	"github.com/navidrome/navidrome/consts"
 	"github.com/navidrome/navidrome/model"
 	"github.com/navidrome/navidrome/model/criteria"
 	"github.com/navidrome/navidrome/utils/slice"
@@ -16,7 +15,7 @@ func (rt *Router) GetRelease(ctx context.Context, req GetReleaseRequestObject) (
 		return nil, err
 	}
 	albums, err := rt.ds.Album().GetAllByCriteria(ctx, criteria.Criteria{
-		Expression: criteria.All{criteria.Is{"id": req.Id}, criteria.IsNot{"album": consts.UnknownAlbum}},
+		Expression: criteria.All{criteria.Is{"id": req.Id}, rt.releases.baseFilter},
 	})
 	if err != nil {
 		return nil, err
@@ -38,18 +37,7 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 	if err != nil {
 		return nil, err
 	}
-	lp := listParams{q: p.Q, sort: p.Sort, seed: p.Seed, filter: p.Filter, ids: p.Ids, offset: p.OffsetParam, limit: p.LimitParam, total: p.Total}
-	c, err := rt.releases.listCriteria(lp,
-		criteria.IsNot{"album": consts.UnknownAlbum})
-	if err != nil {
-		return nil, err
-	}
-	repo := rt.ds.Album()
-	albums, err := repo.GetAllByCriteria(ctx, c)
-	if err != nil {
-		return nil, err
-	}
-	total, err := lp.pageTotal(ctx, c, len(albums), repo.CountByCriteria)
+	albums, page, err := readList(ctx, rt.releases, listParams(p), rt.ds.Album(), func(item model.Album) string { return item.ID })
 	if err != nil {
 		return nil, err
 	}
@@ -58,5 +46,6 @@ func (rt *Router) ListReleases(ctx context.Context, req ListReleasesRequestObjec
 		return nil, err
 	}
 	items := slice.Map(albums, func(al model.Album) Release { return toRelease(al, inc, mbids) })
-	return ListReleases200JSONResponse{Items: items, Total: total, Offset: c.Offset, Limit: c.Limit, Seed: nullable(c.Seed)}, nil
+	return ListReleases200JSONResponse{Items: items, Total: page.total, Offset: page.Offset, Limit: page.Limit, Seed: nullable(page.Seed),
+		Sections: page.sections, Index: page.index, Stats: page.stats, Facets: page.facets, ExpandedBy: page.expandedBy}, nil
 }

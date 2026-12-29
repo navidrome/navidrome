@@ -10,6 +10,14 @@ func V[T any](p *T) T {
 	return *p
 }
 
+// Or returns the value of the input pointer, or def if the input pointer is nil.
+func Or[T any](p *T, def T) T {
+	if p == nil {
+		return def
+	}
+	return *p
+}
+
 func If[T any](cond bool, v1, v2 T) T {
 	if cond {
 		return v1

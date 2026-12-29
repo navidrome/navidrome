@@ -12,6 +12,8 @@ var ParseLanguages = parseLanguages
 
 var ValidateURL = validateURL
 
+var ValidateClientIPHeader = (*Options).validateClientIPHeader
+
 var NormalizeSearchBackend = normalizeSearchBackend
 
 var ToPascalCase = toPascalCase

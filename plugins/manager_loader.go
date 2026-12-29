@@ -26,6 +26,9 @@ type serviceContext struct {
 	config      map[string]string
 	users       userAccess
 	libraries   libraryAccess
+	hostLimit   hostLimit
+	// sqliteMaxSize is the admin cap on the SQLite database, 0 for none
+	sqliteMaxSize int64
 }
 
 // hostServiceEntry defines a host service for table-driven registration.
@@ -67,7 +70,7 @@ var hostServices = []hostServiceEntry{
 		hasPermission: func(p *Permissions) bool { return p != nil && p.Websocket != nil },
 		create: func(ctx *serviceContext) ([]extism.HostFunction, io.Closer, error) {
 			perm := ctx.permissions.Websocket
-			service := newWebSocketService(ctx.manager.lifecycleCtx(), ctx.pluginName, ctx.manager, perm)
+			service := newWebSocketService(ctx.manager.lifecycleCtx(), ctx.pluginName, ctx.manager, perm, ctx.hostLimit)
 			return host.RegisterWebSocketHostFunctions(service), service, nil
 		},
 	},
@@ -109,6 +112,17 @@ var hostServices = []hostServiceEntry{
 		},
 	},
 	{
+		name:          "SQLite",
+		hasPermission: func(p *Permissions) bool { return p != nil && p.Sqlite != nil },
+		create: func(ctx *serviceContext) ([]extism.HostFunction, io.Closer, error) {
+			service, err := newSQLiteService(ctx.manager.lifecycleCtx(), ctx.pluginName, ctx.permissions.Sqlite, ctx.sqliteMaxSize)
+			if err != nil {
+				return nil, nil, err
+			}
+			return host.RegisterSQLiteHostFunctions(service), service, nil
+		},
+	},
+	{
 		name:          "Users",
 		hasPermission: func(p *Permissions) bool { return p != nil && p.Users != nil },
 		create: func(ctx *serviceContext) ([]extism.HostFunction, io.Closer, error) {
@@ -134,7 +148,7 @@ var hostServices = []hostServiceEntry{
 		hasPermission: func(p *Permissions) bool { return p != nil && p.Http != nil },
 		create: func(ctx *serviceContext) ([]extism.HostFunction, io.Closer, error) {
 			perm := ctx.permissions.Http
-			service := newHTTPService(ctx.pluginName, perm)
+			service := newHTTPService(ctx.pluginName, perm, ctx.hostLimit)
 			return host.RegisterHTTPHostFunctions(service), service, nil
 		},
 	},
@@ -320,6 +334,11 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 	}
 	libraries := newLibraryAccess(allowedLibraries, p.AllLibraries)
 
+	limit, err := newHostLimit(p.AllowedHosts, p.RestrictHosts)
+	if err != nil {
+		return err
+	}
+
 	// Open the .ndp package to get manifest and wasm bytes
 	pkg, err := openPackage(p.Path)
 	if err != nil {
@@ -369,12 +388,14 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 	}()
 
 	svcCtx := &serviceContext{
-		pluginName:  p.ID,
-		manager:     m,
-		permissions: pkg.Manifest.Permissions,
-		config:      pluginConfig,
-		users:       users,
-		libraries:   libraries,
+		pluginName:    p.ID,
+		manager:       m,
+		permissions:   pkg.Manifest.Permissions,
+		config:        pluginConfig,
+		users:         users,
+		libraries:     libraries,
+		hostLimit:     limit,
+		sqliteMaxSize: p.SQLiteMaxSize,
 	}
 	for _, entry := range hostServices {
 		if entry.hasPermission(pkg.Manifest.Permissions) {
@@ -405,7 +426,7 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 	}
 
 	// Create instance to detect capabilities
-	instance, err := compiled.Instance(ctx, instanceConfig(fsConfig))
+	instance, err := compiled.Instance(ctx, instanceConfig(ctx, fsConfig))
 	if err != nil {
 		compiled.Close(ctx)
 		return fmt.Errorf("creating instance: %w", err)
@@ -422,18 +443,20 @@ func (m *Manager) loadPluginWithConfig(p *model.Plugin) error {
 
 	streams := newStreamTable()
 	loadedPlugin := &plugin{
-		name:         p.ID,
-		path:         p.Path,
-		manifest:     pkg.Manifest,
-		compiled:     compiled,
-		capabilities: capabilities,
-		closers:      append(closers, streams),
-		metrics:      m.metrics,
-		users:        users,
-		libraries:    libraries,
-		fsConfig:     fsConfig,
-		lyricsSem:    make(chan struct{}, maxConcurrentLyricsCalls),
-		streams:      streams,
+		name:           p.ID,
+		path:           p.Path,
+		manifest:       pkg.Manifest,
+		compiled:       compiled,
+		capabilities:   capabilities,
+		closers:        append(closers, streams),
+		metrics:        m.metrics,
+		users:          users,
+		libraries:      libraries,
+		linkByUsername: p.LinkByUsername,
+		createUsers:    p.CreateUsers,
+		fsConfig:       fsConfig,
+		lyricsSem:      make(chan struct{}, maxConcurrentLyricsCalls),
+		streams:        streams,
 	}
 	m.mu.Lock()
 	m.plugins[p.ID] = loadedPlugin

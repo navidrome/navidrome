@@ -1,0 +1,10 @@
+description: A bucket that overlaps the page, with its whole `count` and the `offset` of its first item, even when it started on an earlier page.
+allOf:
+  - $ref: ./Bucket.yaml
+  - type: object
+    properties:
+      sections:
+        type: array
+        description: The second level of a two-level `sections`, inside this section.
+        items:
+          $ref: ./Bucket.yaml

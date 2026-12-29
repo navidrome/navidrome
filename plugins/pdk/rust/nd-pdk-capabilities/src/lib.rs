@@ -7,6 +7,7 @@
 
 pub use nd_pdk_types as types;
 
+pub mod auth;
 pub mod lifecycle;
 pub mod lyrics;
 pub mod metadata;
