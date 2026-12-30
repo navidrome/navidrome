@@ -79,13 +79,13 @@ var _ = Describe("Annotation Filters", func() {
 				Expect(sql).To(BeEquivalentTo(expectedSQL))
 				Expect(args).To(Equal(expectedArgs))
 			},
-			Entry("starred=true", "starred", "true", "COALESCE(starred, 0) > 0", []any(nil)),
-			Entry("starred=false", "starred", "false", "COALESCE(starred, 0) = 0", []any(nil)),
-			Entry("starred=True (case insensitive)", "starred", "True", "COALESCE(starred, 0) > 0", []any(nil)),
+			Entry("rating=true", "rating", "true", "COALESCE(rating, 0) > 0", []any(nil)),
+			Entry("rating=false", "rating", "false", "COALESCE(rating, 0) = 0", []any(nil)),
+			Entry("rating=True (case insensitive)", "rating", "True", "COALESCE(rating, 0) > 0", []any(nil)),
 		)
 
 		It("returns nil if value is not a string", func() {
-			sqlizer := annotationBoolFilter("starred")("starred", 123)
+			sqlizer := annotationBoolFilter("rating")("rating", 123)
 			Expect(sqlizer).To(BeNil())
 		})
 	})
@@ -93,7 +93,7 @@ var _ = Describe("Annotation Filters", func() {
 	Describe("starredFilter", func() {
 		It("false includes items without annotations", func() {
 			albums, err := albumRepo.GetAll(ctx, model.QueryOptions{
-				Filters: annotationBoolFilter("starred")("starred", "false"),
+				Filters: starredFilter("starred", "false"),
 			})
 			Expect(err).ToNot(HaveOccurred())
 
@@ -109,7 +109,7 @@ var _ = Describe("Annotation Filters", func() {
 
 		It("true excludes items without annotations", func() {
 			albums, err := albumRepo.GetAll(ctx, model.QueryOptions{
-				Filters: annotationBoolFilter("starred")("starred", "true"),
+				Filters: starredFilter("starred", "true"),
 			})
 			Expect(err).ToNot(HaveOccurred())
 
@@ -217,7 +217,7 @@ var _ = Describe("Annotation Filters", func() {
 			// Exactly two albums are starred for this user: the one created above and
 			// albumRadioactivity (id 103) from the seed data.
 			count, err := albumRepo.CountAll(ctx, model.QueryOptions{
-				Filters: annotationBoolFilter("starred")("starred", "true"),
+				Filters: starredFilter("starred", "true"),
 			})
 			Expect(err).ToNot(HaveOccurred())
 			Expect(count).To(Equal(int64(2)))

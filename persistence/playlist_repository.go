@@ -62,7 +62,7 @@ func newPlaylistRepository(db DBTX, artwork model.ArtworkRepository, artworkQueu
 			"path":    func(SQL, any) Sqlizer { return nil }, // Matches would reveal a hidden path a prefix at a time
 			"q":       playlistFilter,
 			"smart":   smartPlaylistFilter,
-			"starred": annotationBoolFilter("starred"),
+			"starred": starredFilter,
 		},
 		sorts: map[string]SQL{
 			"name":       naturalSort("playlist.name"),

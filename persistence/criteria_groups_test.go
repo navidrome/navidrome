@@ -2,7 +2,6 @@ package persistence
 
 import (
 	"context"
-	"database/sql"
 	"regexp"
 	"slices"
 
@@ -100,12 +99,7 @@ func analyzedSpy() *querySpy {
 // trackSteps returns the steps of the last query that read the media_file table.
 func trackSteps(spy *querySpy) []string {
 	GinkgoHelper()
-	conn := spy.DBTX.(interface {
-		Query(string, ...any) (*sql.Rows, error)
-	})
-	plan, err := queryPlan(conn, spy.last().query, spy.last().args...)
-	Expect(err).ToNot(HaveOccurred())
-	return slices.DeleteFunc(plan, func(step string) bool { return !trackStep.MatchString(step) })
+	return slices.DeleteFunc(spy.plan(spy.last()), func(step string) bool { return !trackStep.MatchString(step) })
 }
 
 func asAdmin() context.Context { return request.WithUser(GinkgoT().Context(), adminUser) }
