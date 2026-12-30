@@ -15,6 +15,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core/artwork"
 	"github.com/navidrome/navidrome/core/stream"
 	"github.com/navidrome/navidrome/db/sqlb"
@@ -72,6 +73,7 @@ func (a *archiver) zipAlbums(ctx context.Context, id string, format string, bitr
 	z := createZipWriter(out, format, bitrate)
 	albums := slice.GroupOrdered(mfs, func(mf model.MediaFile) string { return mf.AlbumID })
 	folders := albumFolders(albums)
+	items := make([]archiveItem, 0, len(mfs)+len(albums)+1)
 	for _, album := range albums {
 		discs := slice.Group(album, func(mf model.MediaFile) int { return mf.DiscNumber })
 		isMultiDisc := len(discs) > 1
@@ -81,20 +83,18 @@ func (a *archiver) zipAlbums(ctx context.Context, id string, format string, bitr
 		for _, mf := range album {
 			req := a.resolveRequest(ctx, &mf, format, bitrate)
 			file := a.albumFilename(mf, req.Format, isMultiDisc, folder)
-			if addErr := a.addFileToZip(ctx, z, mf, req, file); errors.Is(addErr, stream.ErrTooManyTranscodes) {
-				// Stop iterating: continuing would just rack up more
-				// rejections from the limiter. Close finalises whatever
-				// tracks were already written; the rejected one is not
-				// present in the archive (addFileToZip aborts before
-				// writing its entry header).
-				_ = z.Close()
-				return addErr
-			}
+			items = append(items, trackItem(mf, req, file))
 		}
 		// After the tracks, so a slow artwork lookup doesn't delay the first bytes.
-		a.addCoverArtToZip(ctx, z, album[0].AlbumCoverArtID(), folder)
+		items = append(items, coverItem(ctx, album[0].AlbumCoverArtID(), folder))
 	}
-	a.addCoverArtToZip(ctx, z, rootArt, "")
+	items = append(items, coverItem(ctx, rootArt, ""))
+	if err := a.writeZipItems(ctx, z, items); err != nil {
+		// Close finalises whatever tracks were already written; tracks without
+		// a stream are not present in the archive.
+		_ = z.Close()
+		return err
+	}
 	err = z.Close()
 	if err != nil {
 		log.Error(ctx, "Error closing zip file", "id", id, err)
@@ -205,18 +205,19 @@ func (a *archiver) zipMediaFiles(ctx context.Context, id, name string, format st
 	z := createZipWriter(out, format, bitrate)
 
 	zippedMfs := make(model.MediaFiles, len(mfs))
+	items := make([]archiveItem, 0, len(mfs)+1)
 	for idx, mf := range mfs {
 		req := a.resolveRequest(ctx, &mf, format, bitrate)
 		file := a.playlistFilename(mf, req.Format, idx)
-		if addErr := a.addFileToZip(ctx, z, mf, req, file); errors.Is(addErr, stream.ErrTooManyTranscodes) {
-			// Abort the whole archive, or it would silently miss the rejected tracks.
-			_ = z.Close()
-			return addErr
-		}
+		items = append(items, trackItem(mf, req, file))
 		mf.Path = file
 		zippedMfs[idx] = mf
 	}
-	a.addCoverArtToZip(coverCtx, z, coverArt, "")
+	items = append(items, coverItem(coverCtx, coverArt, ""))
+	if err := a.writeZipItems(ctx, z, items); err != nil {
+		_ = z.Close()
+		return err
+	}
 
 	// Add M3U file if requested
 	if addM3U && len(zippedMfs) > 0 {
@@ -260,7 +261,154 @@ func (a *archiver) resolveRequest(ctx context.Context, mf *model.MediaFile, form
 	return a.decider.ResolveRequest(ctx, mf, format, bitrate, 0)
 }
 
-func (a *archiver) addFileToZip(ctx context.Context, z *zip.Writer, mf model.MediaFile, req stream.Request, filename string) error {
+type archiveTrack struct {
+	mf       model.MediaFile
+	req      stream.Request
+	filename string
+}
+
+// archiveItem is one ordered entry of an archive: either a track or a cover image.
+type archiveItem struct {
+	track      *archiveTrack
+	coverCtx   context.Context
+	coverArtID model.ArtworkID
+	coverDir   string
+}
+
+func trackItem(mf model.MediaFile, req stream.Request, filename string) archiveItem {
+	return archiveItem{track: &archiveTrack{mf: mf, req: req, filename: filename}}
+}
+
+func coverItem(ctx context.Context, artID model.ArtworkID, dir string) archiveItem {
+	return archiveItem{coverCtx: ctx, coverArtID: artID, coverDir: dir}
+}
+
+// archiveDownloadConcurrency is how many tracks of one archive may be opened
+// ahead of the one being copied. When a transcode limit applies to the request
+// it returns 1, so an archive holds at most one transcode slot at a time, just
+// like a sequential download. Prefetching multiple uncached tracks could
+// otherwise take the slots another archive needs for its first track, making it
+// abort even though sequential downloads would both succeed. Anonymous requests
+// have no per-user limiter bucket, so a per-user limit alone does not disable
+// their look-ahead; a global limit always does.
+func archiveDownloadConcurrency(ctx context.Context) int {
+	t := conf.Server().Transcoding
+	if t.MaxConcurrent > 0 {
+		return 1
+	}
+	if t.MaxConcurrentPerUser > 0 {
+		if user, ok := request.UserFrom(ctx); ok && user.UserName != "" {
+			return 1
+		}
+	}
+	c := t.DownloadConcurrency
+	if c < 1 {
+		c = 1
+	}
+	return c
+}
+
+// writeZipItems writes items to z in order. A transcoded track starts transcoding
+// as soon as its stream is opened, so opening tracks ahead of time makes their
+// transcodes overlap while zip entries still land in their original order (the
+// zip writer is not safe for concurrent use). At most archiveDownloadConcurrency
+// tracks are in flight at once.
+//
+// A track rejected by the transcode limiter while prefetching is retried when
+// its turn comes: the limiter may be full because of other clients, and that
+// can clear up by then. A rejection at its turn aborts the archive, as in a
+// sequential download. Any other failure to open a track is logged and that
+// track is skipped.
+func (a *archiver) writeZipItems(ctx context.Context, z *zip.Writer, items []archiveItem) error {
+	concurrency := archiveDownloadConcurrency(ctx)
+	trackIdx := make([]int, 0, len(items)) // track ordinal -> item index
+	itemOrd := make([]int, len(items))     // item index -> track ordinal
+	for i := range items {
+		itemOrd[i] = -1
+		if items[i].track != nil {
+			itemOrd[i] = len(trackIdx)
+			trackIdx = append(trackIdx, i)
+		}
+	}
+	trackAt := func(ord int) *archiveTrack { return items[trackIdx[ord]].track }
+
+	streams := make([]io.ReadCloser, len(trackIdx))
+	closeStream := func(ord int) {
+		r := streams[ord]
+		if r == nil {
+			return
+		}
+		streams[ord] = nil
+		if err := r.Close(); err != nil && log.IsGreaterOrEqualTo(log.LevelDebug) {
+			t := trackAt(ord)
+			log.Error(ctx, "Error closing stream", "id", t.mf.ID, "file", t.mf.AbsolutePath(), err)
+		}
+	}
+	defer func() {
+		for ord := range streams {
+			closeStream(ord)
+		}
+	}()
+
+	// open starts track ord and reports whether the track is settled (stream
+	// opened, or skipped after a non-limiter error). A limiter rejection during
+	// prefetch returns false without error, to be retried at the track's turn;
+	// at the turn itself it is returned as the error that aborts the archive.
+	open := func(ord int, atTurn bool) (bool, error) {
+		t := trackAt(ord)
+		r, err := a.openArchiveStream(ctx, &t.mf, t.req)
+		if err == nil {
+			streams[ord] = r
+			return true, nil
+		}
+		if errors.Is(err, stream.ErrTooManyTranscodes) {
+			if atTurn {
+				return false, err
+			}
+			return false, nil
+		}
+		return true, nil
+	}
+
+	nextOpen := 0 // first track ordinal not yet opened or skipped
+	for i := range items {
+		item := &items[i]
+		if item.track == nil {
+			a.addCoverArtToZip(item.coverCtx, z, item.coverArtID, item.coverDir)
+			continue
+		}
+		ord := itemOrd[i]
+
+		// Tracks are always processed in order, so ord is either already open
+		// (prefetched or skipped) or is exactly the next one to open.
+		if ord == nextOpen {
+			if _, err := open(ord, true); err != nil {
+				return err
+			}
+			nextOpen++
+		}
+		for nextOpen < len(trackIdx) && nextOpen < ord+concurrency {
+			settled, err := open(nextOpen, false)
+			if err != nil {
+				return err
+			}
+			if !settled {
+				break // limiter is full; retry when this track's turn comes
+			}
+			nextOpen++
+		}
+
+		r := streams[ord]
+		if r == nil {
+			continue // skipped: opening this track failed
+		}
+		a.copyTrackToZip(ctx, z, trackAt(ord), r)
+		closeStream(ord)
+	}
+	return nil
+}
+
+func (a *archiver) openArchiveStream(ctx context.Context, mf *model.MediaFile, req stream.Request) (io.ReadCloser, error) {
 	path := mf.AbsolutePath()
 
 	// Open the source before writing the zip entry header so a rejection
@@ -269,37 +417,30 @@ func (a *archiver) addFileToZip(ctx context.Context, z *zip.Writer, mf model.Med
 	var r io.ReadCloser
 	var err error
 	if req.Format != "raw" {
-		r, err = a.ms.NewStream(ctx, &mf, req)
+		r, err = a.ms.NewStream(ctx, mf, req)
 	} else {
 		r, err = os.Open(path)
 	}
 	if err != nil {
 		log.Error(ctx, "Error opening file for zipping", "file", path, "format", req.Format, err)
-		return err
 	}
-	defer func() {
-		if err := r.Close(); err != nil && log.IsGreaterOrEqualTo(log.LevelDebug) {
-			log.Error(ctx, "Error closing stream", "id", mf.ID, "file", path, err)
-		}
-	}()
+	return r, err
+}
 
+func (a *archiver) copyTrackToZip(ctx context.Context, z *zip.Writer, t *archiveTrack, r io.Reader) {
+	path := t.mf.AbsolutePath()
 	w, err := z.CreateHeader(&zip.FileHeader{
-		Name:     filename,
-		Modified: mf.UpdatedAt,
+		Name:     t.filename,
+		Modified: t.mf.UpdatedAt,
 		Method:   zip.Store,
 	})
 	if err != nil {
 		log.Error(ctx, "Error creating zip entry", "file", path, err)
-		return err
+		return
 	}
-
-	_, err = io.Copy(w, r)
-	if err != nil {
+	if _, err := io.Copy(w, r); err != nil {
 		log.Error(ctx, "Error zipping file", "file", path, err)
-		return err
 	}
-
-	return nil
 }
 
 // addCoverArtToZip adds the cover as dir/folder.<ext>. Errors are logged, never returned.

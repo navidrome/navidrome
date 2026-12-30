@@ -5,8 +5,10 @@ import (
 	"bytes"
 	"context"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
+	"sync/atomic"
 
 	"github.com/navidrome/navidrome/conf"
 	"github.com/navidrome/navidrome/core"
@@ -277,6 +279,156 @@ var _ = Describe("Archiver", func() {
 			// NewStream should only have been called once: the loop must bail
 			// out on the rejection instead of trying every remaining track.
 			ms.AssertNumberOfCalls(GinkgoT(), "NewStream", 1)
+		})
+	})
+
+	Context("parallel transcoding", func() {
+		BeforeEach(func() {
+			DeferCleanup(conf.SnapshotConfig())
+		})
+
+		It("transcodes up to DownloadConcurrency tracks at once while keeping entry order", func() {
+			conf.Update(func(c *conf.Options) {
+				c.Transcoding.DownloadConcurrency = 3
+				c.Transcoding.MaxConcurrent = 0
+				c.Transcoding.MaxConcurrentPerUser = 0
+			})
+			mfs := putAlbumTracks(putTracks, 4)
+			ps := &parallelStreamer{}
+			arch = core.NewArchiver(ps, dc, ds, sh, ca)
+
+			out := new(bytes.Buffer)
+			Expect(arch.ZipAlbum(ctx, "1", "mp3", 128, out)).To(Succeed())
+
+			Expect(ps.maxActive.Load()).To(Equal(int32(3)))
+			Expect(ps.active.Load()).To(Equal(int32(0)))
+			Expect(zipNames(out)).To(Equal([]string{
+				"Album/01 - track.mp3", "Album/02 - track.mp3",
+				"Album/03 - track.mp3", "Album/04 - track.mp3",
+			}))
+			files := readZip(out)
+			for i, mf := range mfs {
+				Expect(string(files[zipNames(out)[i]])).To(Equal("audio:" + mf.ID))
+			}
+		})
+
+		It("transcodes one track at a time when DownloadConcurrency is 1", func() {
+			conf.Update(func(c *conf.Options) {
+				c.Transcoding.DownloadConcurrency = 1
+				c.Transcoding.MaxConcurrent = 0
+				c.Transcoding.MaxConcurrentPerUser = 0
+			})
+			putAlbumTracks(putTracks, 3)
+			ps := &parallelStreamer{}
+			arch = core.NewArchiver(ps, dc, ds, sh, ca)
+
+			out := new(bytes.Buffer)
+			Expect(arch.ZipAlbum(ctx, "1", "mp3", 128, out)).To(Succeed())
+
+			Expect(ps.maxActive.Load()).To(Equal(int32(1)))
+			Expect(ps.active.Load()).To(Equal(int32(0)))
+			Expect(zipNames(out)).To(HaveLen(3))
+		})
+
+		It("transcodes one track at a time when a transcode limit applies", func() {
+			conf.Update(func(c *conf.Options) {
+				c.Transcoding.DownloadConcurrency = 4
+				c.Transcoding.MaxConcurrent = 0
+				c.Transcoding.MaxConcurrentPerUser = 2
+			})
+			putAlbumTracks(putTracks, 4)
+			ps := &parallelStreamer{}
+			arch = core.NewArchiver(ps, dc, ds, sh, ca)
+
+			out := new(bytes.Buffer)
+			Expect(arch.ZipAlbum(ctx, "1", "mp3", 128, out)).To(Succeed())
+			Expect(ps.maxActive.Load()).To(Equal(int32(1)))
+			Expect(zipNames(out)).To(HaveLen(4))
+
+			conf.Update(func(c *conf.Options) {
+				c.Transcoding.MaxConcurrent = 1
+				c.Transcoding.MaxConcurrentPerUser = 0
+			})
+			ps = &parallelStreamer{}
+			arch = core.NewArchiver(ps, dc, ds, sh, ca)
+			out = new(bytes.Buffer)
+			Expect(arch.ZipAlbum(ctx, "1", "mp3", 128, out)).To(Succeed())
+			Expect(ps.maxActive.Load()).To(Equal(int32(1)))
+			Expect(zipNames(out)).To(HaveLen(4))
+		})
+
+		It("keeps prefetching anonymous share downloads under a per-user limit", func() {
+			conf.Update(func(c *conf.Options) {
+				c.Transcoding.DownloadConcurrency = 3
+				c.Transcoding.MaxConcurrent = 0
+				c.Transcoding.MaxConcurrentPerUser = 2
+			})
+			mfs := putAlbumTracks(putTracks, 4)
+			share := &model.Share{ID: "1", Downloadable: true, Format: "mp3", MaxBitRate: 128, Tracks: mfs}
+			ps := &parallelStreamer{}
+			arch = core.NewArchiver(ps, dc, ds, sh, ca)
+
+			out := new(bytes.Buffer)
+			// No user in the context: the limiter skips MaxConcurrentPerUser for
+			// anonymous requests, so the per-user limit must not cap the look-ahead.
+			Expect(arch.ZipShare(context.Background(), share, out)).To(Succeed())
+			Expect(ps.maxActive.Load()).To(Equal(int32(3)))
+			Expect(ps.active.Load()).To(Equal(int32(0)))
+			Expect(zipNames(out)).To(HaveLen(4))
+		})
+
+		It("retries a prefetch rejected by the transcode limiter when its turn comes", func() {
+			conf.Update(func(c *conf.Options) {
+				c.Transcoding.DownloadConcurrency = 4
+				c.Transcoding.MaxConcurrent = 0
+				c.Transcoding.MaxConcurrentPerUser = 0
+			})
+			putAlbumTracks(putTracks, 2)
+			// Call 1 opens track 1, call 2 is the prefetch of track 2 (rejected),
+			// call 3 opens track 2 at its turn once track 1 released its slot.
+			fs := &flakyStreamer{rejectCalls: map[int]bool{2: true}}
+			arch = core.NewArchiver(fs, dc, ds, sh, ca)
+
+			out := new(bytes.Buffer)
+			Expect(arch.ZipAlbum(ctx, "1", "mp3", 128, out)).To(Succeed())
+			Expect(fs.calls).To(Equal(3))
+			Expect(fs.active.Load()).To(Equal(int32(0)))
+			Expect(zipNames(out)).To(Equal([]string{"Album/01 - track.mp3", "Album/02 - track.mp3"}))
+		})
+
+		It("aborts when the limiter is still full at the track's turn", func() {
+			conf.Update(func(c *conf.Options) {
+				c.Transcoding.DownloadConcurrency = 4
+				c.Transcoding.MaxConcurrent = 0
+				c.Transcoding.MaxConcurrentPerUser = 0
+			})
+			putAlbumTracks(putTracks, 2)
+			fs := &flakyStreamer{rejectCalls: map[int]bool{2: true, 3: true}}
+			arch = core.NewArchiver(fs, dc, ds, sh, ca)
+
+			out := new(bytes.Buffer)
+			Expect(arch.ZipAlbum(ctx, "1", "mp3", 128, out)).To(MatchError(stream.ErrTooManyTranscodes))
+			Expect(fs.calls).To(Equal(3))
+			Expect(fs.active.Load()).To(Equal(int32(0)))
+			Expect(zipNames(out)).To(Equal([]string{"Album/01 - track.mp3"}))
+		})
+
+		It("skips a track that fails to open and keeps prefetching the rest in order", func() {
+			conf.Update(func(c *conf.Options) {
+				c.Transcoding.DownloadConcurrency = 3
+				c.Transcoding.MaxConcurrent = 0
+				c.Transcoding.MaxConcurrentPerUser = 0
+			})
+			putAlbumTracks(putTracks, 3)
+			ps := &parallelStreamer{}
+			ps.failTrack = 2
+			arch = core.NewArchiver(ps, dc, ds, sh, ca)
+
+			out := new(bytes.Buffer)
+			Expect(arch.ZipAlbum(ctx, "1", "mp3", 128, out)).To(Succeed())
+			Expect(zipNames(out)).To(Equal([]string{"Album/01 - track.mp3", "Album/03 - track.mp3"}))
+			Expect(ps.maxActive.Load()).To(Equal(int32(2)))
+			Expect(ps.active.Load()).To(Equal(int32(0)))
 		})
 	})
 
@@ -560,4 +712,100 @@ type mockShare struct {
 func (m *mockShare) Load(ctx context.Context, id string) (*model.Share, error) {
 	args := m.Called(ctx, id)
 	return args.Get(0).(*model.Share), args.Error(1)
+}
+
+type trackedReadCloser struct {
+	r       io.Reader
+	onClose func()
+	closed  atomic.Bool
+}
+
+func (t *trackedReadCloser) Read(p []byte) (int, error) { return t.r.Read(p) }
+
+func (t *trackedReadCloser) Close() error {
+	if t.closed.CompareAndSwap(false, true) && t.onClose != nil {
+		t.onClose()
+	}
+	return nil
+}
+
+func recordMax(maxActive *atomic.Int32, active int32) {
+	for {
+		m := maxActive.Load()
+		if active <= m || maxActive.CompareAndSwap(m, active) {
+			return
+		}
+	}
+}
+
+// parallelStreamer tracks how many transcoded streams are open at the same time.
+type parallelStreamer struct {
+	stream.MediaStreamer
+	active    atomic.Int32
+	maxActive atomic.Int32
+	failTrack int
+}
+
+func (p *parallelStreamer) NewStream(_ context.Context, mf *model.MediaFile, _ stream.Request) (*stream.Stream, error) {
+	if p.failTrack > 0 && mf.TrackNumber == p.failTrack {
+		return nil, errors.New("cannot open track")
+	}
+	active := p.active.Add(1)
+	recordMax(&p.maxActive, active)
+	return &stream.Stream{ReadCloser: &trackedReadCloser{
+		r:       strings.NewReader("audio:" + mf.ID),
+		onClose: func() { p.active.Add(-1) },
+	}}, nil
+}
+
+// flakyStreamer rejects selected NewStream calls with the limiter error.
+type flakyStreamer struct {
+	stream.MediaStreamer
+	calls       int
+	rejectCalls map[int]bool
+	active      atomic.Int32
+}
+
+func (f *flakyStreamer) NewStream(_ context.Context, mf *model.MediaFile, _ stream.Request) (*stream.Stream, error) {
+	f.calls++
+	if f.rejectCalls[f.calls] {
+		return nil, stream.ErrTooManyTranscodes
+	}
+	f.active.Add(1)
+	return &stream.Stream{ReadCloser: &trackedReadCloser{
+		r:       strings.NewReader("audio:" + mf.ID),
+		onClose: func() { f.active.Add(-1) },
+	}}, nil
+}
+
+func putAlbumTracks(putTracks func(...model.MediaFile) []string, n int) model.MediaFiles {
+	GinkgoHelper()
+	mfs := make([]model.MediaFile, n)
+	for i := range mfs {
+		mfs[i] = model.MediaFile{
+			Path:        fmt.Sprintf("test_data/%02d - track.mp3", i+1),
+			Suffix:      "mp3",
+			AlbumID:     "1",
+			Album:       "Album",
+			DiscNumber:  1,
+			TrackNumber: i + 1,
+		}
+	}
+	ids := putTracks(mfs...)
+	for i, mf := range mfs {
+		mf.ID = ids[i]
+		mfs[i] = mf
+	}
+	return mfs
+}
+
+func zipNames(out *bytes.Buffer) []string {
+	GinkgoHelper()
+	zr, err := zip.NewReader(bytes.NewReader(out.Bytes()), int64(out.Len()))
+	Expect(err).ToNot(HaveOccurred())
+	names := make([]string, len(zr.File))
+	for i, f := range zr.File {
+		names[i] = f.Name
+	}
+	return names
 }

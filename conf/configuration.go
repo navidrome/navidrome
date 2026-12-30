@@ -193,6 +193,7 @@ type transcodingOptions struct {
 	MaxConcurrent        int
 	MaxConcurrentPerUser int
 	EnableCancellation   bool
+	DownloadConcurrency  int
 }
 
 type subsonicOptions struct {
@@ -1226,6 +1227,7 @@ func setViperDefaults() {
 	viper.SetDefault("transcoding.maxconcurrent", 0)
 	viper.SetDefault("transcoding.maxconcurrentperuser", 0)
 	viper.SetDefault("transcoding.enablecancellation", false)
+	viper.SetDefault("transcoding.downloadconcurrency", 4)
 	viper.SetDefault("agents", "deezer,listenbrainz")
 	viper.SetDefault("lastfm.enabled", true)
 	viper.SetDefault("lastfm.language", consts.DefaultInfoLanguage)
