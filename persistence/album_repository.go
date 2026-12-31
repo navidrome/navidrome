@@ -129,7 +129,7 @@ var albumRestFilters = sync.OnceValue(func() map[string]filterFunc {
 		"artist_id":       artistFilter,
 		"year":            yearFilter,
 		"recently_played": recentlyPlayedFilter,
-		"starred":         annotationBoolFilter("starred"),
+		"starred":         starredFilter,
 		"has_rating":      annotationBoolFilter("rating"),
 		"played":          annotationBoolFilter("play_count"),
 		"missing":         booleanFilter,

@@ -129,7 +129,7 @@ func newArtistRepository(db DBTX, artwork model.ArtworkRepository) model.ArtistR
 		filters: map[string]filterFunc{
 			"id":         idFilter("artist"),
 			"name":       fullTextFilter("artist", "mbz_artist_id"),
-			"starred":    annotationBoolFilter("starred"),
+			"starred":    starredFilter,
 			"has_rating": annotationBoolFilter("rating"),
 			"role":       roleFilter,
 			"missing":    booleanFilter,

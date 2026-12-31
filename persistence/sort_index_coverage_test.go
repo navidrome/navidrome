@@ -222,6 +222,17 @@ func (s *querySpy) last() spiedStatement {
 	return s.statements[len(s.statements)-1]
 }
 
+// plan returns the query plan of a recorded statement.
+func (s *querySpy) plan(stmt spiedStatement) []string {
+	GinkgoHelper()
+	conn := s.DBTX.(interface {
+		Query(string, ...any) (*sql.Rows, error)
+	})
+	plan, err := queryPlan(conn, stmt.query, stmt.args...)
+	Expect(err).ToNot(HaveOccurred())
+	return plan
+}
+
 func checkSortUsesIndex(conn *sql.DB, table string, orderBy sqlb.SQL) error {
 	details, err := queryPlan(conn, fmt.Sprintf("select * from %s order by %s limit 15", table, orderBy))
 	if err != nil {
