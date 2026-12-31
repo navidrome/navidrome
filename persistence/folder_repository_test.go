@@ -179,6 +179,17 @@ var _ = Describe("FolderRepository", func() {
 				Expect(results[folder1.ID].Hash).To(Equal(folder1.Hash))
 			})
 
+			DescribeTable("matches literal scan targets", func(target, sibling string) {
+				child := model.NewFolder(testLib, "TestLiteral/"+target+"/sub/deep")
+				other := model.NewFolder(testLib, "TestLiteral/"+sibling+"/sub/deep")
+				Expect(repo.Put(ctx, child)).To(Succeed())
+				Expect(repo.Put(ctx, other)).To(Succeed())
+				results, err := repo.GetFolderUpdateInfo(ctx, testLib, "TestLiteral/"+target)
+				Expect(err).NotTo(HaveOccurred())
+				Expect(results).To(HaveKey(child.ID))
+				Expect(results).NotTo(HaveKey(other.ID))
+			}, Entry("underscore", "A_B", "AXB"), Entry("percent", "A%B", "AxyzB"))
+
 			It("includes all child folders when querying parent", func() {
 				// Create a parent folder with multiple children
 				parent := model.NewFolder(testLib, "TestParent/Music")
