@@ -406,9 +406,9 @@
         "allowWriteAccess": "Salli kirjoitusoikeus",
         "linkByUsername": "Linkitä olemassa olevat käyttäjät",
         "createUsers": "Luo uusia käyttäjiä",
-        "restrictHosts": "",
-        "allowedHosts": "",
-        "sqliteMaxSize": ""
+        "restrictHosts": "Rajoita verkkoyhteyttä",
+        "allowedHosts": "Sallitut isännät (yksi riviä kohden)",
+        "sqliteMaxSize": "Kokorajoitus"
       },
       "sections": {
         "status": "Tila",
@@ -418,8 +418,8 @@
         "usersPermission": "Käyttäjäoikeudet",
         "libraryPermission": "Kirjaston oikeudet",
         "authPermission": "Kirjautumisoikeus",
-        "networkPermission": "",
-        "sqlitePermission": ""
+        "networkPermission": "Verkkokäyttöoikeus",
+        "sqlitePermission": "Tietokannan käyttöoikeudet"
       },
       "status": {
         "enabled": "Käytössä",
@@ -461,9 +461,9 @@
         "idHelp": "Lisäosan ID, joka johdetaan sen tiedostonimestä. Käytä sitä viitatessasi tähän lisäosaan määritelmäasetuksissa, kuten agenteissa.",
         "linkByUsernameHelp": "Ensimmäisellä kirjautumiskerralla tällä lisäosalla käytä olemassa olevaa käyttäjää samalla käyttäjätunnuksella. Ota tämä käyttöön vain, jos luotat kaikkien lisäosan tarjoamien kirjautumisten käyttäjätunnuksiin: kuka tahansa, joka voi valita käyttäjätunnuksensa siellä, voi ottaa haltuunsa samannimisen käyttäjän, myös ylläpitäjät.",
         "createUsersHelp": "Luo käyttäjä ensimmäisellä kirjautumiskerralla tällä lisäosalla, jos käyttäjätunnus ei ole käytössä. Uudet käyttäjät eivät ole koskaan ylläpitäjiä. Edellyttää 'Salli kaikki käyttäjät' -asetusta.",
-        "restrictHostsHelp": "",
-        "sqliteRequestedSize": "",
-        "sqliteMaxSizeHelp": ""
+        "restrictHostsHelp": "Salli yhteydet vain alla oleviin isäntiin: isäntänimet, *.example.com, IP-osoitteet tai CIDR-alueet. Jätä lista tyhjäksi estääksesi kaiken verkkoyhteyden.",
+        "sqliteRequestedSize": "Pyydetty koko",
+        "sqliteMaxSizeHelp": "Aseta eri koko kuin mitä laajennus pyytää, kuten 512 kt tai 2 Gt. Jätä tyhjäksi käyttääksesi laajennuksen kokoa."
       },
       "placeholders": {
         "configKey": "avain",

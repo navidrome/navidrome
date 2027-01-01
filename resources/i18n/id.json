@@ -83,7 +83,8 @@
         "mood": "Mood",
         "date": "Tanggal Perekaman",
         "missing": "Hilang",
-        "libraryName": "Pustaka"
+        "libraryName": "Pustaka",
+        "played": "Diputar"
       },
       "actions": {
         "playAll": "Putar",
@@ -93,7 +94,8 @@
         "addToPlaylist": "Tambahkan ke Playlist",
         "download": "Unduh",
         "info": "Lihat Info",
-        "share": "Bagikan"
+        "share": "Bagikan",
+        "refresh": "Segarkan Metadata"
       },
       "lists": {
         "all": "Semua",
@@ -155,11 +157,14 @@
         "newPassword": "Kata Sandi Baru",
         "token": "Token",
         "lastAccessAt": "Terakhir Diakses",
-        "libraries": "Perpustakaan"
+        "libraries": "Perpustakaan",
+        "scrobbleFilter": "Filter skrobble"
       },
       "helperTexts": {
         "name": "Perubahan pada nama Kamu akan terlihat pada login berikutnya",
-        "libraries": "Pilih pustaka yang ditentukan untuk pengguna ini, atau biarkan kosong untuk menggunakan pustaka default"
+        "libraries": "Pilih pustaka yang ditentukan untuk pengguna ini, atau biarkan kosong untuk menggunakan pustaka default",
+        "scrobbleFilter": "Lagu yang sesuai di aturan playlist pintar tidak akan dikirim ke Last.fm, ListenBrainz atau plugin skrobble. Gunakan sintaks JSON yang sama dan tindakan sebagai playlist pintar. Contoh: {\"all\":[{\"lt\":{\"rating\":4}}]}. Biarkan kosong untuk skrobble keseluruhan. Hitungan pemutaran lokal tidak berpengaruh.",
+        "librariesEdit": "Pilih pustaka yang bisa diakses oleh pengguna ini"
       },
       "notifications": {
         "created": "Pengguna dibuat",
@@ -173,7 +178,8 @@
         "adminAutoLibraries": "Pengguna admin otomatis langsung memiliki akses ke semua perpustakaan"
       },
       "validation": {
-        "librariesRequired": "Setidaknya satu pustaka harus dipilih untuk pengguna non-admin"
+        "librariesRequired": "Setidaknya satu pustaka harus dipilih untuk pengguna non-admin",
+        "invalidScrobbleFilter": "Harus aturan playlist pintar. Terbatas, imbangi dan segarkan delay tidak didukung."
       }
     },
     "player": {
@@ -186,7 +192,30 @@
         "userName": "Nama Pengguna",
         "lastSeen": "Terakhir Terlihat Pada",
         "reportRealPath": "Laporkan Jalur Sebenarnya",
-        "scrobbleEnabled": "Kirim Scrobbles ke layanan eksternal"
+        "scrobbleEnabled": "Kirim Scrobbles ke layanan eksternal",
+        "hasApiKey": "Kunci API"
+      },
+      "menuName": "Pemutar & kunci API",
+      "actions": {
+        "generateApiKey": "Buat kunci API",
+        "regenerateApiKey": "Buat ulang",
+        "revokeApiKey": "Cabut",
+        "copyApiKey": "Salin"
+      },
+      "message": {
+        "apiKeyActive": "Pemutar ini memiliki kunci API. Gunakan di aplikasimu sebagai kunci API, atau sebagai kata sandi jika aplikasi tidak memiliki token autentikasi.",
+        "apiKeyNone": "Tidak ada kunci API. Buat satu untuk menyambungkan aplikasi ke pemutar ini.",
+        "apiKeyNoneOther": "Tidak ada kunci API.",
+        "apiKeyPending": "Salin kunci ini sekarang. Tersimpan ketika kamu mengklik Simpan dan tidak akan ditampilkan lagi.",
+        "apiKeyRevokePending": "Kunci API akan dihapus ketika kamu simpan.",
+        "deleteWithKeyTitle": "Hapus pemutar",
+        "deleteWithKeyContent": "Pemutar ini memiliki kunci API. Aplikasi yang menggunakan ini akan berhenti bekerja."
+      },
+      "notifications": {
+        "apiKeyCopied": "Kunci API disalin ke papanklip"
+      },
+      "validation": {
+        "apiKeyFormat": "Format kunci API tidak valid"
       }
     },
     "transcoding": {
@@ -196,6 +225,9 @@
         "targetFormat": "Target Format",
         "defaultBitRate": "Bit Rate Bawaan",
         "command": "Perintah"
+      },
+      "choices": {
+        "noDefaultBitRate": "Tidak ada"
       }
     },
     "playlist": {
@@ -210,7 +242,8 @@
         "songCount": "Lagu",
         "comment": "Komentar",
         "sync": "Impor Otomatis",
-        "path": "Impor Dari"
+        "path": "Impor Dari",
+        "starred": "Favorit"
       },
       "actions": {
         "selectPlaylist": "Pilih playlist:",
@@ -297,11 +330,14 @@
         "totalDuration": "Durasi",
         "defaultNewUsers": "Default untuk Pengguna Baru",
         "createdAt": "Dibuat",
-        "updatedAt": "Diperbarui"
+        "updatedAt": "Diperbarui",
+        "pidAlbum": "Mengelompokkan album",
+        "pidTrack": "Identifikasi trek"
       },
       "sections": {
         "basic": "Informasi Dasar",
-        "statistics": "Statistik"
+        "statistics": "Statistik",
+        "pid": "ID Persisten"
       },
       "actions": {
         "scan": "Pindai Pustaka",
@@ -331,7 +367,17 @@
       "messages": {
         "deleteConfirm": "Kamu yakin ingin menghapus pustaka ini? Ini akan menghapus semua data yang terkait dan akses pengguna.",
         "scanInProgress": "Pemindaian sedang berlangsung...",
-        "noLibrariesAssigned": "Tidak ada pustaka yang ditugaskan ke pengguna ini"
+        "noLibrariesAssigned": "Tidak ada pustaka yang ditugaskan ke pengguna ini",
+        "pidChangeTitle": "Ubah ID persisten?",
+        "pidChangeConfirm": "Kelompokkan ulang album dan trek ini di pustaka ini. Pemindaian keseluruhan untuk pustaka ini akan dimulai sekarang. Trek stars, rating, hitungan pemutaran tetap dipertahankan. Star dan penilaian album beralih ke album baru jika album lama dipetakan ke album yang baru."
+      },
+      "pid": {
+        "global": "Gunakan pengaturan global (%[value])",
+        "folder": "Folder (satu album per folder)",
+        "custom": "Kustom",
+        "spec": "Spek PID",
+        "help": "Tag dan atribut yang mengidentifikasi item ini. Lihat dokumentasi untuk sintaks:",
+        "docs": "ID Persisten"
       }
     },
     "plugin": {
@@ -357,7 +403,12 @@
         "selectedUsers": "Pengguna yang dipilih",
         "allLibraries": "Izinkan semua pustaka",
         "selectedLibraries": "Pustaka dipilih",
-        "allowWriteAccess": "Izinkan akses tulis"
+        "allowWriteAccess": "Izinkan akses tulis",
+        "linkByUsername": "Sambungkan ke pengguna yang sudah ada",
+        "createUsers": "Buat pengguna baru",
+        "restrictHosts": "Akses jaringan terbatas",
+        "allowedHosts": "Hosts yang diizinkan (satu per baris)",
+        "sqliteMaxSize": "Ukuran dibatasi"
       },
       "sections": {
         "status": "Status",
@@ -365,7 +416,10 @@
         "configuration": "Konfigurasi",
         "manifest": "Manifes",
         "usersPermission": "Pengguna yang Diizinkan",
-        "libraryPermission": "Pustaka yang Diizinkan"
+        "libraryPermission": "Pustaka yang Diizinkan",
+        "authPermission": "Perizinan masuk",
+        "networkPermission": "Perizinan Jaringan",
+        "sqlitePermission": "Perizinan Database"
       },
       "status": {
         "enabled": "Diaktifkan",
@@ -403,7 +457,13 @@
         "requiredHosts": "Hosts diperlukan",
         "configValidationError": "Validasi konfigurasi gagal:",
         "schemaRenderError": "Tidak dapat menampilkan form konfigurasi. Skema plugin mungkin tidak valid.",
-        "allowWriteAccessHelp": "Ketika diaktifkan, plugin dapat mengubah file di direktori pustaka. Bawaannya, plugin hanya memiliki akses read-only"
+        "allowWriteAccessHelp": "Ketika diaktifkan, plugin dapat mengubah file di direktori pustaka. Bawaannya, plugin hanya memiliki akses read-only",
+        "idHelp": "ID plugin, yang diperoleh dari nama filenya. Gunakan ID ini saat merujuk ke plugin tersebut dalam opsi konfigurasi, seperti pada bagian Agen.",
+        "linkByUsernameHelp": "Saat pertama kali masuk dengan plugin ini, gunakan pengguna yang ada dengan namapengguna yang sama. Hanya aktifkan ini jika kamu mempercayai pengguna ini setiap masuk dengan plugin yang ditawarkan: siapapun yang bisa memilih nama pengguna di sana dapat mengambil alih pengguna dengan nama tersebut, termasuk administrator.",
+        "createUsersHelp": "Saat pertama kali masuk dengan plugin ini, buat pengguna jika namapengguna tidak diambil. Pengguna baru tidak pernah menjadi admin. 'Izinkan semua pengguna' diperlukan.",
+        "restrictHostsHelp": "Hanya izinkan koneksi ke hosts berikut: nama host, *.example.com, alamat IP atau rentang CIDR. Biarkan daftar ini kosong untuk memblokir semua akses jaringan.",
+        "sqliteRequestedSize": "Ukuran yang diminta",
+        "sqliteMaxSizeHelp": "Atur ukuran yang berbeda yang diminta oleh plugin, seperti 512KB atau 2GB. Biarkan kosong untuk menggunakan ukuran plugin."
       },
       "placeholders": {
         "configKey": "key",
@@ -424,7 +484,9 @@
       "sign_in": "Masuk",
       "sign_in_error": "Otentikasi gagal, silakan coba lagi",
       "logout": "Keluar",
-      "insightsCollectionNote": "Navidrome mengumpulkan penggunaan data anonim untuk membantu menyempurnakan project ini. Klik [disini] untuk mempelajari lebih lanjut dan untuk opt-out jika anda mau"
+      "insightsCollectionNote": "Navidrome mengumpulkan penggunaan data anonim untuk membantu menyempurnakan project ini. Klik [disini] untuk mempelajari lebih lanjut dan untuk opt-out jika anda mau",
+      "pluginLoginFailed": "Masuk gagal, ulangi",
+      "pluginLoginNotAllowed": "Akun ini tidak diizinkan untuk masuk disini. Tanyakan adminstratormu untuk akses"
     },
     "validation": {
       "invalidChars": "Harap menggunakan huruf dan angka saja",
@@ -599,7 +661,11 @@
     "coverUploaded": "Sampul diperbarui",
     "coverRemoved": "Sampul dihapus",
     "coverUploadError": "Kesalahan mengunggah sampul",
-    "coverRemoveError": "Kesalahan menghapus sampul"
+    "coverRemoveError": "Kesalahan menghapus sampul",
+    "metadataRefreshStarted": "Menyegarkan metadata di latar belakang",
+    "quickConnectApproved": "%{app} di %{device} sekarang sudah masuk",
+    "quickConnectInvalidCode": "Kode tidak valid atau kadaluarsa",
+    "quickConnectError": "Tidak dapat menyetujui kode ini"
   },
   "menu": {
     "library": "Pustaka",
@@ -622,7 +688,12 @@
           "album": "Gunakan Gain Album",
           "track": "Gunakan Gain Lagu"
         },
-        "lastfmNotConfigured": "API-Key Last.fm belum dikonfigurasi"
+        "lastfmNotConfigured": "API-Key Last.fm belum dikonfigurasi",
+        "dateFormat": "Format tanggal",
+        "dateFormats": {
+          "language": "Sesuai bahasa",
+          "browser": "Sesuai peramban"
+        }
       }
     },
     "albumList": "Album",
@@ -634,6 +705,15 @@
       "multipleLibraries": "Pustaka %{selected} dari %{total}",
       "selectLibraries": "Pilih Perpustakaan",
       "none": "Tidak ada"
+    },
+    "onlyFavourites": "Hanya tampilkan favorit",
+    "quickConnect": {
+      "name": "Sambungan Cepat",
+      "code": "Kode",
+      "help": "Masukkan kode yang ditampilkan oleh aplikasi jellyfin untuk masuk ke akunmu",
+      "confirm": "Masuk ke %{app} %{version} di %{device} di perangkatmu?",
+      "continue": "Lanjutkan",
+      "approve": "Setujui"
     }
   },
   "player": {
